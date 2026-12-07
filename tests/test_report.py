@@ -21,5 +21,6 @@ def test_report_orders_findings_by_severity_and_exposes_worst():
 def test_report_to_dict_is_json_serializable():
     report = Report([Finding("disk", "warning", "87% used", {"used_percent": 87})])
     data = report.to_dict()
+    assert data["schema_version"] == 1
     assert data["summary"]["worst"] == "warning"
     assert data["findings"][0]["detail"] == {"used_percent": 87}

@@ -27,6 +27,9 @@ python3 -m sysguard --format json --fail-on none
 | `--format text` / `--format json` | Human-readable output or a machine-readable report. |
 | `--fail-on none` / `warning` / `critical` | Minimum severity that produces exit code `1`. |
 | `--disk-path PATH` | Filesystem to measure (default `/`). |
+| `--quiet` | Suppress stdout in either format without changing the exit status. |
+
+See [the versioned JSON contract](docs/json-schema.md) for the report fields and exit codes.
 
 ## Development
 

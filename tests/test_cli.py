@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from sysguard.cli import run
 
 
@@ -35,3 +37,24 @@ def test_run_text_output_lists_all_checks(capsys):
     assert code == 0
     for name in ("memory", "load", "disk", "ssh.root_login"):
         assert name in out
+
+
+@pytest.mark.parametrize("format_name", ["text", "json"])
+@pytest.mark.parametrize(("threshold", "expected"), [("none", 0), ("warning", 1), ("critical", 0)])
+def test_run_quiet_suppresses_output_without_changing_exit_code(capsys, format_name, threshold, expected):
+    code = run(["--format", format_name, "--fail-on", threshold, "--quiet"], reader=FakeReader())
+    captured = capsys.readouterr()
+
+    assert code == expected
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_run_quiet_keeps_usage_errors_on_stderr(capsys):
+    with pytest.raises(SystemExit) as exc:
+        run(["--quiet", "--fail-on", "invalid"], reader=FakeReader())
+
+    captured = capsys.readouterr()
+    assert exc.value.code == 2
+    assert captured.out == ""
+    assert "invalid choice" in captured.err

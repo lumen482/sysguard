@@ -20,6 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--fail-on", choices=tuple(_FAIL_SEVERITIES), default="warning")
     parser.add_argument("--disk-path", default="/")
+    parser.add_argument("--quiet", action="store_true", help="suppress stdout without changing the exit code")
     return parser
 
 
@@ -33,10 +34,13 @@ def run(argv=None, reader=None) -> int:
         *check_ssh_config(reader.ssh_config()),
     ]
     report = Report(findings)
+    exit_code = 1 if report.worst_severity() in _FAIL_SEVERITIES[args.fail_on] else 0
+    if args.quiet:
+        return exit_code
     if args.format == "json":
         print(json.dumps(report.to_dict(), indent=2))
     else:
         for finding in report.findings:
             print(f"[{finding.severity:>8}] {finding.check}: {finding.message}")
         print(f"worst: {report.worst_severity()}")
-    return 1 if report.worst_severity() in _FAIL_SEVERITIES[args.fail_on] else 0
+    return exit_code
