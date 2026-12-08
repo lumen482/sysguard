@@ -1,4 +1,4 @@
-from sysguard.checks import check_ssh_config
+from sysguard.checks import check_ssh_config, source_marker
 from sysguard.host import HostReader
 
 
@@ -9,23 +9,23 @@ def test_ssh_config_sourced_tags_main_and_dropins(tmp_path):
     main = tmp_path / "sshd_config"
     main.write_text(f"Include {dropins}/*.conf\nPasswordAuthentication yes\n")
     text = HostReader(ssh_path=main).ssh_config_sourced()
-    assert f"# source: {dropins / 'a.conf'}" in text
-    assert f"# source: {main}" in text
+    assert source_marker(dropins / 'a.conf') in text
+    assert source_marker(main) in text
 
 
 def test_finding_reports_the_winning_line_source():
-    text = ("# source: /etc/ssh/sshd_config\n"
+    text = (f"{source_marker('/etc/ssh/sshd_config')}\n"
             "PermitRootLogin no\n"
-            "# source: /etc/ssh/sshd_config.d/50-cloud-init.conf\n"
+            f"{source_marker('/etc/ssh/sshd_config.d/50-cloud-init.conf')}\n"
             "PermitRootLogin yes\n")
     findings = check_ssh_config(text)
     assert findings == []  # sshd keeps the first value, from the main file
 
 
 def test_finding_reports_dropin_source_when_it_wins():
-    text = ("# source: /etc/ssh/sshd_config\n"
+    text = (f"{source_marker('/etc/ssh/sshd_config')}\n"
             "Include /etc/ssh/sshd_config.d/*.conf\n"
-            "# source: /etc/ssh/sshd_config.d/50-cloud-init.conf\n"
+            f"{source_marker('/etc/ssh/sshd_config.d/50-cloud-init.conf')}\n"
             "PermitRootLogin yes\n"
             "PermitRootLogin no\n")
     findings = check_ssh_config(text)

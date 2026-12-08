@@ -2,7 +2,7 @@
 
 import pytest
 
-from sysguard.checks import check_ssh_config
+from sysguard.checks import check_ssh_config, source_marker
 
 CHECK = "ssh.kbd_interactive_auth"
 
@@ -39,7 +39,7 @@ def test_match_scope_is_preserved():
 
 
 def test_drop_in_source_is_preserved():
-    text = ("# source: /etc/ssh/sshd_config.d/kbd.conf\n"
+    text = (f"{source_marker('/etc/ssh/sshd_config.d/kbd.conf')}\n"
             "KbdInteractiveAuthentication yes\n")
 
     findings = check_ssh_config(text)

@@ -9,6 +9,8 @@ import subprocess
 from pathlib import Path
 from typing import Callable, Any
 
+from .checks import include_error_marker, source_marker
+
 MAX_FILE_BYTES = 1024 * 1024
 
 
@@ -117,9 +119,12 @@ class HostReader:
     def _expand_ssh(self, path: Path, content: str, depth: int,
                     stack: tuple[Path, ...]) -> list[str]:
         """Source-tagged lines for one config file, Includes expanded in place."""
-        pieces = [f"# source: {path}"]
+        pieces = [source_marker(path)]
         stack = stack + (path.resolve(),)
         for line in content.splitlines():
+            # sshd parses each line as a C string, so nothing after a NUL is
+            # config; cutting there also keeps reader markers unforgeable.
+            line = line.split("\x00", 1)[0]
             stripped = line.strip()
             parts = stripped.split(None, 1)
             if not stripped.startswith("#") and len(parts) == 2 and parts[0].lower() == "include":
@@ -132,23 +137,23 @@ class HostReader:
                     for candidate in sorted(glob.glob(str(candidate_pattern))):
                         candidate_path = Path(candidate)
                         if candidate_path.resolve() in stack:
-                            pieces.append(f"# include-error: cycle {candidate}")
+                            pieces.append(include_error_marker("cycle", candidate))
                             continue
                         if depth + 1 > self._MAX_INCLUDE_DEPTH:
-                            pieces.append(f"# include-error: depth {candidate}")
+                            pieces.append(include_error_marker("depth", candidate))
                             continue
                         included = self._read(candidate_path)
                         if included:
                             pieces.extend(self._expand_ssh(
                                 candidate_path, included, depth + 1, stack))
                 # Lines after the Include belong to this file again.
-                pieces.append(f"# source: {path}")
+                pieces.append(source_marker(path))
                 continue
             pieces.append(line)
         return pieces
 
     def ssh_config_sourced(self) -> str:
-        """Return config lines tagged with `# source: PATH`, in sshd processing order."""
+        """Return config lines tagged with reader source markers, in sshd processing order."""
         return self.ssh_config_read()[0]
 
     def ssh_config(self) -> str:

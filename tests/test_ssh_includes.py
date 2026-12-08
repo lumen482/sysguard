@@ -1,4 +1,4 @@
-from sysguard.checks import check_ssh_config
+from sysguard.checks import check_ssh_config, source_marker
 from sysguard.host import HostReader
 
 
@@ -56,8 +56,8 @@ def test_two_include_patterns_on_one_line_both_expand(tmp_path):
     main = tmp_path / "sshd_config"
     main.write_text(f"Include {first}/*.conf {second}/*.conf\n", encoding="utf-8")
     text = HostReader(ssh_path=main).ssh_config()
-    assert f"# source: {first}/1.conf" in text
-    assert f"# source: {second}/2.conf" in text
+    assert source_marker(f"{first}/1.conf") in text
+    assert source_marker(f"{second}/2.conf") in text
     assert [f.check for f in check_ssh_config(text)] == [
         "ssh.root_login", "ssh.password_auth"
     ]

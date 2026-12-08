@@ -2,7 +2,7 @@
 
 import pytest
 
-from sysguard.checks import check_ssh_config
+from sysguard.checks import check_ssh_config, source_marker
 
 CHECK = "ssh.empty_passwords"
 
@@ -38,7 +38,7 @@ def test_match_scope_is_preserved():
 
 
 def test_drop_in_source_is_preserved():
-    text = ("# source: /etc/ssh/sshd_config.d/empty.conf\n"
+    text = (f"{source_marker('/etc/ssh/sshd_config.d/empty.conf')}\n"
             "PermitEmptyPasswords yes\n")
 
     findings = check_ssh_config(text)

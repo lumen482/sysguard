@@ -68,26 +68,42 @@ _INSECURE_SSH = {
 }
 
 
+# Reader markers start with NUL, which config text cannot carry: HostReader
+# cuts every config line at its first NUL, exactly as sshd does.
+_MARKER = "\x00sysguard:"
+_SOURCE_MARKER = _MARKER + "source "
+_INCLUDE_ERROR_MARKER = _MARKER + "include-error "
+
+
+def source_marker(path: object) -> str:
+    """Return the reader line saying the following config lines come from `path`."""
+    return f"{_SOURCE_MARKER}{path}"
+
+
+def include_error_marker(reason: str, path: object) -> str:
+    """Return the reader line saying an Include of `path` was not expanded."""
+    return f"{_INCLUDE_ERROR_MARKER}{reason} {path}"
+
+
 def check_ssh_config(text: str) -> list[Finding]:
-    """Flag effective risky sshd_config values using sshd's first-assignment-wins rule."""
+    """Flag effective risky sshd_config values using sshd's first-assignment-wins rule.
+
+    Provenance comes only from reader markers (see `source_marker`). Comments
+    such as `# source: PATH` are ordinary comments, so config text cannot
+    forge where a finding came from.
+    """
     scope = "global"
     source: str | None = None
     effective: dict[tuple[str, str], tuple[str, tuple[str, str, str], str | None]] = {}
     include_errors: list[Finding] = []
     for line in text.splitlines():
+        if line.startswith(_SOURCE_MARKER):
+            source = line[len(_SOURCE_MARKER):]
+            continue
+        if line.startswith(_INCLUDE_ERROR_MARKER):
+            include_errors.append(_include_error(line[len(_INCLUDE_ERROR_MARKER):], source))
+            continue
         stripped = line.strip()
-        if stripped.startswith("# source:"):
-            source = stripped.split(":", 1)[1].strip()
-            continue
-        if stripped.startswith("# include-error:"):
-            # An Include cycle or depth cap means part of the config was not
-            # audited; fail closed with unknown instead of an all-clear.
-            reason, _, path = stripped.split(":", 1)[1].strip().partition(" ")
-            include_errors.append(Finding(
-                "ssh", "unknown",
-                f"sshd Include could not be fully expanded ({reason})",
-                {"path": path.strip(), "reason": reason}))
-            continue
         if not stripped or stripped.startswith("#"):
             continue
         parts = stripped.split(None, 1)
@@ -118,6 +134,17 @@ def check_ssh_config(text: str) -> list[Finding]:
             detail["source"] = finding_source
         findings.append(Finding(rule[0], "warning", rule[2], detail))
     return findings + include_errors
+
+
+def _include_error(body: str, source: str | None) -> Finding:
+    # An Include cycle or depth cap means part of the config was not audited;
+    # fail closed with unknown instead of an all-clear.
+    reason, _, path = body.strip().partition(" ")
+    detail = {"path": path.strip(), "reason": reason}
+    if source:
+        detail["source"] = source
+    return Finding("ssh", "unknown",
+                   f"sshd Include could not be fully expanded ({reason})", detail)
 
 
 def evaluate_disk(used_percent: float, warn_at: float = 85.0, critical_at: float = 95.0,
