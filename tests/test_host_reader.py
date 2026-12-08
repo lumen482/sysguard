@@ -19,9 +19,16 @@ def test_directory_is_not_read(tmp_path):
     assert HostReader()._read(tmp_path) == ""
 
 
-def test_large_file_is_capped(tmp_path):
+def test_oversized_file_fails_closed(tmp_path):
     target = tmp_path / "huge"
     target.write_bytes(b"x" * (MAX_FILE_BYTES + 10))
+    assert HostReader()._read_status(target) == ("", False)
+    assert HostReader()._read(target) == ""
+
+
+def test_file_of_exactly_the_cap_is_readable_in_full(tmp_path):
+    target = tmp_path / "exact"
+    target.write_bytes(b"x" * MAX_FILE_BYTES)
     assert len(HostReader()._read(target)) == MAX_FILE_BYTES
 
 

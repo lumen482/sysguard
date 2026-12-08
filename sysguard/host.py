@@ -82,6 +82,9 @@ class HostReader:
                     break
                 chunks.append(chunk)
                 remaining -= len(chunk)
+            if os.read(fd, 1):
+                # File exceeds the cap: fail closed rather than lint a truncated copy.
+                return "", False
             return b"".join(chunks).decode("utf-8", errors="replace"), True
         except OSError:
             return "", False
