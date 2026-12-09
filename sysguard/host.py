@@ -242,6 +242,10 @@ class HostReader:
             return None
         return math.ceil(quota / period)
 
+    def lstat(self, path: str):
+        """Stat ``path`` without following a final symlink (read-only)."""
+        return os.lstat(path)
+
     def disk_usage(self, path: str) -> float:
         usage = shutil.disk_usage(path)
         if not usage.total:

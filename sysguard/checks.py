@@ -1,6 +1,8 @@
 """Pure, side-effect-free health and security checks."""
 
+import errno
 import math
+import stat
 from dataclasses import dataclass, field
 
 
@@ -167,3 +169,47 @@ def evaluate_disk(used_percent: float, warn_at: float = 85.0, critical_at: float
     if available_bytes is not None:
         detail["available_bytes"] = available_bytes
     return Finding("disk", severity, f"disk usage: {used_percent:.1f}%", detail)
+
+
+def _stat_failure_reason(exc: OSError) -> str:
+    if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+        return "missing"
+    if exc.errno in (errno.EACCES, errno.EPERM):
+        return "unreadable"
+    return "error"
+
+
+def evaluate_world_writable(entries) -> list[Finding]:
+    """Flag world-writable directories that lack the sticky bit.
+
+    ``entries`` is a sequence of ``(path, lstat_result_or_OSError)`` pairs from
+    the reader. This is a targeted check of the listed paths only: nothing is
+    walked, symlinks are reported as skipped rather than followed, and
+    non-directories are ignored.
+    """
+    findings: list[Finding] = []
+    checked: list[str] = []
+    skipped: list[str] = []
+    for path, result in entries:
+        if isinstance(result, OSError):
+            findings.append(Finding(
+                "perms.world_writable", "unknown", f"{path} could not be checked",
+                {"path": path, "reason": _stat_failure_reason(result)},
+            ))
+            continue
+        if stat.S_ISLNK(result.st_mode) or not stat.S_ISDIR(result.st_mode):
+            skipped.append(path)
+            continue
+        checked.append(path)
+        mode = stat.S_IMODE(result.st_mode)
+        if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
+            findings.append(Finding(
+                "perms.world_writable", "warning", f"{path} is world-writable without the sticky bit",
+                {"path": path, "mode": format(mode, "04o"), "owner": result.st_uid},
+            ))
+    if (checked or skipped) and not any(f.severity == "warning" for f in findings):
+        detail: dict = {"paths": checked}
+        if skipped:
+            detail["skipped"] = skipped
+        findings.append(Finding("perms", "ok", "no world-writable directories without the sticky bit", detail))
+    return findings

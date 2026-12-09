@@ -3,13 +3,15 @@
 import argparse
 import json
 
-from .checks import Finding, check_ssh_config, evaluate_disk, evaluate_load, evaluate_memory
+from .checks import (Finding, check_ssh_config, evaluate_disk, evaluate_load, evaluate_memory,
+                     evaluate_world_writable)
 from .host import HostReader, SystemdUnavailable
 from .proc import parse_loadavg, parse_meminfo
 from .report import Report
 
-_ALL_CHECKS = ("memory", "load", "disk", "ssh", "systemd")
-_DEFAULT_CHECKS = _ALL_CHECKS[:-1]
+_ALL_CHECKS = ("memory", "load", "disk", "ssh", "systemd", "perms")
+_DEFAULT_CHECKS = ("memory", "load", "disk", "ssh")
+_DEFAULT_PERMS_PATHS = ("/tmp", "/var/tmp")
 _THRESHOLD_PAIRS = (
     ("warn_memory", "critical_memory", "memory"),
     ("warn_disk", "critical_disk", "disk"),
@@ -28,7 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--fail-on", choices=tuple(_FAIL_SEVERITIES), default="warning")
     parser.add_argument("--disk-path", default="/")
     parser.add_argument("--quiet", action="store_true", help="suppress stdout, keep the exit code")
-    parser.add_argument("--only", help="comma-separated checks to run: memory,load,disk,ssh")
+    parser.add_argument("--only", help="comma-separated checks to run: memory,load,disk,ssh,systemd,perms")
     parser.add_argument("--warn-memory", type=float, help="warn below this %% of available memory")
     parser.add_argument("--critical-memory", type=float, help="critical below this %% of available memory")
     parser.add_argument("--warn-disk", type=float, help="warn at this %% disk usage")
@@ -37,6 +39,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--critical-load-factor", type=float, help="critical at this load per CPU")
     parser.add_argument("--with-systemd", action="store_true",
                         help="include read-only failed-systemd-unit checks")
+    parser.add_argument("--with-perms", action="store_true",
+                        help="include the world-writable directory check (opt-in)")
+    parser.add_argument("--perms-path", action="append", metavar="PATH",
+                        help="directory for the perms check; repeatable (default: /tmp, /var/tmp)")
     return parser
 
 
@@ -51,6 +57,8 @@ def run(argv=None, reader=None) -> int:
             parser.error(f"unknown check(s): {', '.join(unknown)}")
     if args.with_systemd and "systemd" not in selected:
         selected = (*selected, "systemd")
+    if args.with_perms and "perms" not in selected:
+        selected = (*selected, "perms")
     for warn_name, critical_name, check in _THRESHOLD_PAIRS:
         warn = getattr(args, warn_name)
         critical = getattr(args, critical_name)
@@ -140,6 +148,17 @@ def run(argv=None, reader=None) -> int:
                         "systemd.failed", "warning",
                         f"{unit['unit']}: {unit['description']}", detail,
                     ))
+    if "perms" in selected:
+        if not hasattr(reader, "lstat"):
+            findings.append(Finding("perms", "unknown", "permission check unavailable"))
+        else:
+            entries = []
+            for path in args.perms_path or _DEFAULT_PERMS_PATHS:
+                try:
+                    entries.append((path, reader.lstat(path)))
+                except OSError as exc:
+                    entries.append((path, exc))
+            findings.extend(evaluate_world_writable(entries))
     report = Report(findings)
     if not args.quiet:
         if args.format == "json":

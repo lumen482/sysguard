@@ -11,6 +11,7 @@ Read-only Linux health and security checks. No writes, no shell calls, no third-
 | `disk` | `shutil.disk_usage` | filesystem at/above 85% (critical at 95%); detail includes the checked path and byte totals |
 | `ssh.*` | `/etc/ssh/sshd_config` + `Include` drop-ins | `PermitRootLogin yes`, `PasswordAuthentication yes`, `X11Forwarding yes`, `KbdInteractiveAuthentication yes` (and its deprecated alias), `PermitEmptyPasswords yes` |
 | `systemd.failed` | `systemctl --failed --no-legend --plain` (opt-in) | one warning per failed unit; `detail` includes `load`, `active` and `sub` when available |
+| `perms.world_writable` | one `lstat` per configured directory (opt-in; default `/tmp`, `/var/tmp`) | one warning per world-writable directory without the sticky bit, with `path`, `mode` and `owner` (uid). A targeted check of the listed paths, not a filesystem audit: nothing is walked or written, symlinks are skipped rather than followed, and a missing or unreadable path is `unknown`. |
 
 ## Usage
 
@@ -28,11 +29,13 @@ python3 -m sysguard --format json --fail-on none
 | `--format text` / `--format json` | Human-readable output or a machine-readable report. |
 | `--fail-on none` / `warning` / `critical` | Minimum severity that produces exit code `1`. |
 | `--disk-path PATH` | Filesystem to measure (default `/`). |
-| `--only CHECKS` | Comma-separated subset of `memory,load,disk,ssh,systemd`. |
+| `--only CHECKS` | Comma-separated subset of `memory,load,disk,ssh,systemd,perms`. |
 | `--warn-memory N` / `--critical-memory N` | Available-memory percentages (defaults 20 / 10). |
 | `--warn-disk N` / `--critical-disk N` | Disk-usage percentages (defaults 85 / 95). |
 | `--warn-load-factor N` / `--critical-load-factor N` | Load per effective CPU (defaults 2 / 4). |
 | `--with-systemd` | Include failed-systemd-unit checks (read-only, 5s timeout). |
+| `--with-perms` | Include the world-writable directory check. |
+| `--perms-path PATH` | Directory for the perms check; repeat for several (default `/tmp` and `/var/tmp`). |
 | `--quiet` | Suppress stdout, preserve the exit code. |
 
 Invalid check names and inverted thresholds exit with code 2 before any check runs. For memory, a *lower* percentage is worse, so `--critical-memory` must be lower than `--warn-memory`; for disk and load it must be higher.
