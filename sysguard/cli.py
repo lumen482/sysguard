@@ -31,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "that could not be audited")
     parser.add_argument("--disk-path", default="/")
     parser.add_argument("--quiet", action="store_true", help="suppress stdout, keep the exit code")
-    parser.add_argument("--only", help="comma-separated checks to run: memory,load,disk,ssh")
+    parser.add_argument("--only", help=f"comma-separated checks to run: {','.join(_ALL_CHECKS)}")
     parser.add_argument("--warn-memory", type=float, help="warn below this %% of available memory")
     parser.add_argument("--critical-memory", type=float, help="critical below this %% of available memory")
     parser.add_argument("--warn-disk", type=float, help="warn at this %% disk usage")
