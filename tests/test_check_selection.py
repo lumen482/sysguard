@@ -45,6 +45,19 @@ def test_only_with_no_check_names_is_a_usage_error(capsys):
     assert ",,," in capsys.readouterr().err
 
 
+class _NoHostAccessReader:
+    def __getattr__(self, name):
+        raise AssertionError(f"host accessed via reader.{name} before --only was validated")
+
+
+@pytest.mark.parametrize("value", ["", " "])
+def test_only_with_empty_value_is_a_usage_error(capsys, value):
+    with pytest.raises(SystemExit) as exc:
+        run(["--only", value, "--fail-on", "unknown"], reader=_NoHostAccessReader())
+    assert exc.value.code == 2
+    assert f"no checks selected in --only: {value!r}" in capsys.readouterr().err
+
+
 def test_only_with_trailing_separator_still_selects_the_named_check(capsys):
     run(["--format", "json", "--fail-on", "none", "--only", "memory,"], reader=Reader())
     assert [f["check"] for f in _findings(capsys)] == ["memory"]
