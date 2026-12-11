@@ -157,7 +157,8 @@ class HostReader:
             return "", False
         if not main:
             return "", True
-        segments = self._expand_ssh(self.ssh_path, main, depth=0, stack=())
+        segments = self._expand_ssh(self.ssh_path, main, depth=0, stack=(),
+                                    budget=self._new_include_budget())
         return config_inputs(segments)[0], True
 
     # sshd allows several whitespace-separated Include patterns per line and
@@ -166,15 +167,25 @@ class HostReader:
     # A single pattern can match an unbounded number of files; cap the
     # breadth as well as the depth so one Include cannot exhaust memory (#50).
     _MAX_INCLUDE_CANDIDATES = 256
+    # Per-audit budget across all patterns and nested files: modest patterns
+    # can otherwise multiply into unbounded work (#68).
+    _MAX_INCLUDE_FILES = 1024
+
+    def _new_include_budget(self) -> dict[str, int | bool]:
+        return {"remaining": self._MAX_INCLUDE_FILES, "reported": False}
 
     def _expand_ssh(self, path: Path, content: str, depth: int,
-                    stack: tuple[Path, ...]) -> list[dict[str, str]]:
+                    stack: tuple[Path, ...],
+                    budget: dict[str, int | bool] | None = None
+                    ) -> list[dict[str, str]]:
         """Segments for one config file, Includes expanded in place.
 
         A segment is `{"path", "text"}` for config lines or
         `{"reason", "path", "source"}` for an Include that could not be
         expanded. Provenance travels in the segment, never in the text (#34).
         """
+        if budget is None:
+            budget = self._new_include_budget()
         segments: list[dict[str, str]] = []
         pending: list[str] = []
         stack = stack + (path.resolve(),)
@@ -230,6 +241,16 @@ class HostReader:
                             segments.append({"reason": "depth", "path": candidate,
                                              "source": str(path)})
                             continue
+                        if int(budget["remaining"]) <= 0:
+                            # One finding for the whole audit: later files are
+                            # not read, but whatever was collected stays (#68).
+                            if not budget["reported"]:
+                                segments.append({"reason": "too-many-includes",
+                                                 "path": candidate,
+                                                 "source": str(path)})
+                                budget["reported"] = True
+                            continue
+                        budget["remaining"] = int(budget["remaining"]) - 1
                         included, reason = self._read_detail(candidate_path)
                         if reason:
                             # An unreadable drop-in hides directives: fail closed.
@@ -237,7 +258,7 @@ class HostReader:
                                              "source": str(path)})
                         elif included:
                             segments.extend(self._expand_ssh(
-                                candidate_path, included, depth + 1, stack))
+                                candidate_path, included, depth + 1, stack, budget))
                 continue
             pending.append(line)
         flush()
@@ -256,7 +277,8 @@ class HostReader:
             return [], False
         if not main:
             return [], True
-        return self._expand_ssh(self.ssh_path, main, depth=0, stack=()), True
+        return self._expand_ssh(self.ssh_path, main, depth=0, stack=(),
+                                budget=self._new_include_budget()), True
 
     def ssh_config_sourced(self) -> str:
         """Deprecated: plain config text with no markers (see `ssh_config_segments`)."""
