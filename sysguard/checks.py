@@ -151,13 +151,10 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
             continue
         parts = stripped.split(None, 1)
         if len(parts) != 2:
-            # sshd refuses a keyword with no argument ("no argument after
-            # keyword"), so skipping the line would report a broken config as
-            # clean. Fail closed and keep linting the rest of the file (#37).
-            token = parts[0]
-            keyword = token.split("#", 1)[0].partition("=")[0].lower()
-            if keyword in _KNOWN_SSH_KEYWORDS:
-                no_argument.append(_no_argument(token, scope, source))
+            # sshd refuses a keyword with no argument, whatever the keyword:
+            # skipping the line would report a broken config as an all-clear.
+            # Fail closed and keep linting the rest of the file (#37, #63).
+            no_argument.append(_no_argument(parts[0], scope, source))
             continue
         key, value = parts[0], parts[1].split("#", 1)[0].strip()
         if "=" in key:
@@ -211,7 +208,11 @@ def check_reader_ssh(reader) -> tuple[list[Finding], bool]:
 
 def _no_argument(keyword: str, scope: str, source: str | None) -> Finding:
     # A line sshd rejects was never audited, so it is unknown, not a pass.
-    detail = {"scope": scope, "reason": "no-argument"}
+    detail = {
+        "scope": scope,
+        "reason": "no-argument",
+        "keyword": keyword.split("#", 1)[0].partition("=")[0].lower(),
+    }
     message = f'sshd directive "{keyword}" has no argument'
     if source:
         detail["path"] = source

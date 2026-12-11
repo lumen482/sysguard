@@ -35,7 +35,9 @@ def test_oversized_file_yields_unknown_with_path(tmp_path, capsys):
 
 def test_file_of_exactly_the_cap_stays_readable(tmp_path, capsys):
     config = tmp_path / "sshd_config"
-    config.write_bytes(b"P" * MAX_FILE_BYTES)
+    # Exactly at the cap the whole line is read; keep it a valid comment so
+    # this test still measures readability, not the bare-keyword rule (#63).
+    config.write_bytes(b"# " + b"P" * (MAX_FILE_BYTES - 2))
 
     findings = _ssh_findings(capsys, HostReader(ssh_path=config))
 
