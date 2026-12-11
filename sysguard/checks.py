@@ -139,6 +139,10 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
     spans = sorted((int(start), str(path)) for start, path in (sources or ()))
     scope = "global"
     source: str | None = None
+    # `Match all` applies to every connection, so a value set there replaces
+    # the global effective value for that keyword (#62).
+    in_match_all = False
+    match_all_overrides: set[str] = set()
     span_index = 0
     effective: dict[tuple[str, str], tuple[str, tuple[str, str, str], str | None]] = {}
     no_argument: list[Finding] = []
@@ -166,14 +170,19 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
             # assignment of either spelling wins within a scope.
             key = _KBD_KEY
         if key == "match":
+            in_match_all = value.strip().lower() == "all"
             scope = f"Match {value}"
             continue
         rule = _INSECURE_SSH.get(key)
+        if in_match_all:
+            match_all_overrides.add(key)
         if rule:
             # sshd uses the first obtained value for each keyword in a scope.
             effective.setdefault((key, scope), (value.lower(), rule, source))
     findings = []
     for (_key, scope), (value, rule, finding_source) in effective.items():
+        if scope == "global" and _key in match_all_overrides:
+            continue
         if value != rule[1]:
             continue
         detail = {"scope": scope}
