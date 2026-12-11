@@ -13,6 +13,12 @@ from .report import Report
 
 _ALL_CHECKS = ("memory", "load", "disk", "ssh", "systemd")
 _DEFAULT_CHECKS = _ALL_CHECKS[:-1]
+DEFAULT_WARN_MEMORY = 20.0
+DEFAULT_CRITICAL_MEMORY = 10.0
+DEFAULT_WARN_DISK = 85.0
+DEFAULT_CRITICAL_DISK = 95.0
+DEFAULT_WARN_LOAD_FACTOR = 2.0
+DEFAULT_CRITICAL_LOAD_FACTOR = 4.0
 _THRESHOLD_PAIRS = (
     ("warn_memory", "critical_memory", "memory"),
     ("warn_disk", "critical_disk", "disk"),
@@ -123,8 +129,8 @@ def run(argv=None, reader=None) -> int:
     if "memory" in selected:
         findings.append(evaluate_memory(
             parse_meminfo(reader.meminfo()),
-            warn_below=args.warn_memory if args.warn_memory is not None else 20.0,
-            critical_below=args.critical_memory if args.critical_memory is not None else 10.0,
+            warn_below=args.warn_memory if args.warn_memory is not None else DEFAULT_WARN_MEMORY,
+            critical_below=args.critical_memory if args.critical_memory is not None else DEFAULT_CRITICAL_MEMORY,
         ))
     if "load" in selected:
         if hasattr(reader, "effective_cpu_count"):
@@ -133,8 +139,8 @@ def run(argv=None, reader=None) -> int:
             cpu_count, cpu_source = reader.cpu_count(), "host"
         findings.append(evaluate_load(
             parse_loadavg(reader.loadavg()), cpu_count, cpu_source=cpu_source,
-            warn_factor=args.warn_load_factor if args.warn_load_factor is not None else 2.0,
-            critical_factor=args.critical_load_factor if args.critical_load_factor is not None else 4.0,
+            warn_factor=args.warn_load_factor if args.warn_load_factor is not None else DEFAULT_WARN_LOAD_FACTOR,
+            critical_factor=args.critical_load_factor if args.critical_load_factor is not None else DEFAULT_CRITICAL_LOAD_FACTOR,
         ))
     if "disk" in selected:
         try:
@@ -144,14 +150,14 @@ def run(argv=None, reader=None) -> int:
                 disk_finding = evaluate_disk(
                     percent, path=args.disk_path, total_bytes=total,
                     used_bytes=used, available_bytes=free,
-                    warn_at=args.warn_disk if args.warn_disk is not None else 85.0,
-                    critical_at=args.critical_disk if args.critical_disk is not None else 95.0,
+                    warn_at=args.warn_disk if args.warn_disk is not None else DEFAULT_WARN_DISK,
+                    critical_at=args.critical_disk if args.critical_disk is not None else DEFAULT_CRITICAL_DISK,
                 )
             else:
                 disk_finding = evaluate_disk(
                     reader.disk_usage(args.disk_path), path=args.disk_path,
-                    warn_at=args.warn_disk if args.warn_disk is not None else 85.0,
-                    critical_at=args.critical_disk if args.critical_disk is not None else 95.0,
+                    warn_at=args.warn_disk if args.warn_disk is not None else DEFAULT_WARN_DISK,
+                    critical_at=args.critical_disk if args.critical_disk is not None else DEFAULT_CRITICAL_DISK,
                 )
         except OSError as exc:
             disk_finding = Finding("disk", "unknown", f"disk usage unavailable: {exc}",
