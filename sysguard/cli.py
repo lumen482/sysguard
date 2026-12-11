@@ -47,12 +47,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--disk-path", default="/")
     parser.add_argument("--quiet", action="store_true", help="suppress stdout, keep the exit code")
     parser.add_argument("--only", help=f"comma-separated checks to run: {','.join(_ALL_CHECKS)}")
-    parser.add_argument("--warn-memory", type=float, help="warn below this %% of available memory")
-    parser.add_argument("--critical-memory", type=float, help="critical below this %% of available memory")
-    parser.add_argument("--warn-disk", type=float, help="warn at this %% disk usage")
-    parser.add_argument("--critical-disk", type=float, help="critical at this %% disk usage")
-    parser.add_argument("--warn-load-factor", type=float, help="warn at this load per CPU")
-    parser.add_argument("--critical-load-factor", type=float, help="critical at this load per CPU")
+    parser.add_argument("--warn-memory", type=float,
+                        help="warn below this %% of available memory (finite 0 < N <= 100)")
+    parser.add_argument("--critical-memory", type=float,
+                        help="critical below this %% of available memory (finite 0 < N <= 100)")
+    parser.add_argument("--warn-disk", type=float,
+                        help="warn at this %% disk usage (finite 0 <= N <= 100)")
+    parser.add_argument("--critical-disk", type=float,
+                        help="critical at this %% disk usage (finite 0 <= N < 100)")
+    parser.add_argument("--warn-load-factor", type=float,
+                        help="warn at this load per CPU (finite N > 0)")
+    parser.add_argument("--critical-load-factor", type=float,
+                        help="critical at this load per CPU (finite N > 0)")
     parser.add_argument("--with-systemd", action="store_true",
                         help="include read-only failed-systemd-unit checks")
     return parser
