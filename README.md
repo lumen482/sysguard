@@ -33,9 +33,12 @@ python3 -m sysguard --format json --fail-on none
 | `--warn-disk N` / `--critical-disk N` | Disk-usage percentages (defaults 85 / 95). |
 | `--warn-load-factor N` / `--critical-load-factor N` | Load per effective CPU (defaults 2 / 4). |
 | `--with-systemd` | Include failed-systemd-unit checks (read-only, 5s timeout). |
+| `--max-include-candidates N` | Maximum paths expanded per `Include` glob (default 256). |
+| `--max-include-files N` | Maximum included files per audit (default 1024). |
+| `--max-include-bytes N` | Maximum included UTF-8 bytes per audit (default 8388608). |
 | `--quiet` | Suppress stdout, preserve the exit code. |
 
-Invalid check names, non-finite or out-of-range thresholds, and inverted thresholds exit with code 2 before any check runs. Memory percentages must be finite numbers in `0 < N <= 100`; disk percentages in `0 <= N <= 100`, except `--critical-disk` which must be `< 100`; load factors must be finite and `> 0`. A boundary that cannot be crossed is rejected instead of silently turning a check into an all-clear ([#48](https://github.com/lumen482/sysguard/issues/48), [#58](https://github.com/lumen482/sysguard/issues/58)). For memory, a *lower* percentage is worse, so `--critical-memory` must be lower than `--warn-memory`; for disk and load it must be higher.
+Invalid check names, non-finite or out-of-range thresholds, and inverted thresholds exit with code 2 before any check runs. Memory percentages must be finite numbers in `0 < N <= 100`; disk percentages in `0 <= N <= 100`, except `--critical-disk` which must be `< 100`; load factors must be finite and `> 0`. A boundary that cannot be crossed is rejected instead of silently turning a check into an all-clear ([#48](https://github.com/lumen482/sysguard/issues/48), [#58](https://github.com/lumen482/sysguard/issues/58)). The `--max-include-*` flags must be positive integers; a non-integer or non-positive value exits with code 2 before any host access ([#74](https://github.com/lumen482/sysguard/issues/74)). For memory, a *lower* percentage is worse, so `--critical-memory` must be lower than `--warn-memory`; for disk and load it must be higher.
 
 ## Development
 

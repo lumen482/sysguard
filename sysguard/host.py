@@ -13,6 +13,9 @@ from typing import Callable, Any
 from .checks import config_inputs
 
 MAX_FILE_BYTES = 1024 * 1024
+MAX_INCLUDE_CANDIDATES = 256
+MAX_INCLUDE_FILES = 1024
+MAX_INCLUDE_BYTES = 8 * 1024 * 1024
 
 
 class SystemdUnavailable(Exception):
@@ -55,12 +58,19 @@ def run_systemctl_failed(runner: Callable[[list[str]], Any] | None = None) -> li
 class HostReader:
     def __init__(self, meminfo_path="/proc/meminfo", loadavg_path="/proc/loadavg",
                  ssh_path="/etc/ssh/sshd_config", cgroup_v2_path="/sys/fs/cgroup/cpu.max",
-                 cgroup_v1_dir="/sys/fs/cgroup/cpu"):
+                 cgroup_v1_dir="/sys/fs/cgroup/cpu", *, max_include_candidates=None,
+                 max_include_files=None, max_include_bytes=None):
         self.meminfo_path = Path(meminfo_path)
         self.loadavg_path = Path(loadavg_path)
         self.ssh_path = Path(ssh_path)
         self.cgroup_v2_path = Path(cgroup_v2_path)
         self.cgroup_v1_dir = Path(cgroup_v1_dir)
+        self._max_include_candidates = (self._MAX_INCLUDE_CANDIDATES
+                                        if max_include_candidates is None else max_include_candidates)
+        self._max_include_files = (self._MAX_INCLUDE_FILES
+                                   if max_include_files is None else max_include_files)
+        self._max_include_bytes = (self._MAX_INCLUDE_BYTES
+                                   if max_include_bytes is None else max_include_bytes)
 
     @staticmethod
     def _symlinked_components(path: Path, stop: Path) -> bool:
@@ -166,17 +176,13 @@ class HostReader:
     _MAX_INCLUDE_DEPTH = 8
     # A single pattern can match an unbounded number of files; cap the
     # breadth as well as the depth so one Include cannot exhaust memory (#50).
-    _MAX_INCLUDE_CANDIDATES = 256
-    # Per-audit budget across all patterns and nested files: modest patterns
-    # can otherwise multiply into unbounded work (#68).
-    _MAX_INCLUDE_FILES = 1024
-    # Cap the aggregate text too: 1024 files x 1 MiB would still allow ~1 GiB
-    # of concatenated config on a small host (#72).
-    _MAX_INCLUDE_BYTES = 8 * 1024 * 1024
+    _MAX_INCLUDE_CANDIDATES = MAX_INCLUDE_CANDIDATES
+    _MAX_INCLUDE_FILES = MAX_INCLUDE_FILES
+    _MAX_INCLUDE_BYTES = MAX_INCLUDE_BYTES
 
     def _new_include_budget(self) -> dict[str, int | bool]:
-        return {"remaining": self._MAX_INCLUDE_FILES, "reported": False,
-                "bytes_remaining": self._MAX_INCLUDE_BYTES, "bytes_reported": False}
+        return {"remaining": self._max_include_files, "reported": False,
+                "bytes_remaining": self._max_include_bytes, "bytes_reported": False}
 
     def _expand_ssh(self, path: Path, content: str, depth: int,
                     stack: tuple[Path, ...],
@@ -222,7 +228,7 @@ class HostReader:
                         # the file containing the Include, not the main config.
                         candidate_pattern = path.parent / candidate_pattern
                     candidates = sorted(glob.glob(str(candidate_pattern)))
-                    if len(candidates) > self._MAX_INCLUDE_CANDIDATES:
+                    if len(candidates) > self._max_include_candidates:
                         # Part of the config would not be audited: fail closed
                         # with an unknown, and keep other patterns usable.
                         segments.append({"reason": "too-many-includes",

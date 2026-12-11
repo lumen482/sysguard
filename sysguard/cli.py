@@ -6,7 +6,8 @@ import math
 
 from .checks import (Finding, check_reader_ssh, evaluate_disk, evaluate_load,
                      evaluate_memory)
-from .host import HostReader, SystemdUnavailable
+from .host import (MAX_INCLUDE_BYTES, MAX_INCLUDE_CANDIDATES, MAX_INCLUDE_FILES,
+                   HostReader, SystemdUnavailable)
 from .proc import parse_loadavg, parse_meminfo
 from .report import Report
 
@@ -59,6 +60,12 @@ def build_parser() -> argparse.ArgumentParser:
                         help="warn at this load per CPU (finite N > 0)")
     parser.add_argument("--critical-load-factor", type=float,
                         help="critical at this load per CPU (finite N > 0)")
+    parser.add_argument("--max-include-candidates", type=int,
+                        help=f"maximum paths per Include glob (default {MAX_INCLUDE_CANDIDATES})")
+    parser.add_argument("--max-include-files", type=int,
+                        help=f"maximum included files per audit (default {MAX_INCLUDE_FILES})")
+    parser.add_argument("--max-include-bytes", type=int,
+                        help=f"maximum included UTF-8 bytes per audit (default {MAX_INCLUDE_BYTES})")
     parser.add_argument("--with-systemd", action="store_true",
                         help="include read-only failed-systemd-unit checks")
     return parser
@@ -97,7 +104,21 @@ def run(argv=None, reader=None) -> int:
                 relation = "lower than" if check == "memory" else "greater than"
                 parser.error(f"--critical-{check} must be {relation} --warn-{check}")
 
-    reader = reader or HostReader()
+    for name in ("max_include_candidates", "max_include_files", "max_include_bytes"):
+        value = getattr(args, name)
+        if value is not None and value <= 0:
+            parser.error(f"--{name.replace('_', '-')} must be a positive integer, got {value}")
+
+    budget_overrides = {
+        name: getattr(args, name)
+        for name in ("max_include_candidates", "max_include_files", "max_include_bytes")
+        if getattr(args, name) is not None
+    }
+    if reader is None:
+        reader = HostReader(**budget_overrides)
+    else:
+        for name, value in budget_overrides.items():
+            setattr(reader, f"_{name}", value)
     findings: list[Finding] = []
     if "memory" in selected:
         findings.append(evaluate_memory(
