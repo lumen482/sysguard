@@ -24,11 +24,17 @@ _FAIL_SEVERITIES = {
     "critical": {"critical"},
 }
 # Thresholds outside these domains can never be crossed, so a typo or an
-# injected ``nan`` silently turns a check into an all-clear (#48).
+# injected ``nan`` silently turns a check into an all-clear (#48, #58).
+# Bounds are (low, low_inclusive, high, high_inclusive, description): memory
+# uses strict ``<`` comparisons, disk uses ``>=``, so their boundary values
+# differ (#58).
 _THRESHOLD_DOMAINS = {
-    "memory": (0.0, True, 100.0, "between 0 and 100"),
-    "disk": (0.0, True, 100.0, "between 0 and 100"),
-    "load": (0.0, False, None, "greater than 0"),
+    "warn_memory": (0.0, False, 100.0, True, "between 0 and 100, strictly above 0"),
+    "critical_memory": (0.0, False, 100.0, True, "between 0 and 100, strictly above 0"),
+    "warn_disk": (0.0, True, 100.0, True, "between 0 and 100"),
+    "critical_disk": (0.0, True, 100.0, False, "between 0 and 100, strictly below 100"),
+    "warn_load_factor": (0.0, False, None, None, "greater than 0"),
+    "critical_load_factor": (0.0, False, None, None, "greater than 0"),
 }
 
 
@@ -66,14 +72,15 @@ def run(argv=None, reader=None) -> int:
     if args.with_systemd and "systemd" not in selected:
         selected = (*selected, "systemd")
     for warn_name, critical_name, check in _THRESHOLD_PAIRS:
-        low, low_inclusive, high, description = _THRESHOLD_DOMAINS[check]
         for name in (warn_name, critical_name):
+            low, low_inclusive, high, high_inclusive, description = _THRESHOLD_DOMAINS[name]
             value = getattr(args, name)
             if value is None:
                 continue
-            out_of_range = (value < low or (value == low and not low_inclusive)
-                            or (high is not None and value > high))
-            if not math.isfinite(value) or out_of_range:
+            low_violation = value < low or (value == low and not low_inclusive)
+            high_violation = high is not None and (
+                value > high or (value == high and not high_inclusive))
+            if not math.isfinite(value) or low_violation or high_violation:
                 parser.error(f"--{name.replace('_', '-')} must be a finite number "
                              f"{description}, got {value}")
         warn = getattr(args, warn_name)
