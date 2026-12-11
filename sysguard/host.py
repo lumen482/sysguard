@@ -170,9 +170,13 @@ class HostReader:
     # Per-audit budget across all patterns and nested files: modest patterns
     # can otherwise multiply into unbounded work (#68).
     _MAX_INCLUDE_FILES = 1024
+    # Cap the aggregate text too: 1024 files x 1 MiB would still allow ~1 GiB
+    # of concatenated config on a small host (#72).
+    _MAX_INCLUDE_BYTES = 8 * 1024 * 1024
 
     def _new_include_budget(self) -> dict[str, int | bool]:
-        return {"remaining": self._MAX_INCLUDE_FILES, "reported": False}
+        return {"remaining": self._MAX_INCLUDE_FILES, "reported": False,
+                "bytes_remaining": self._MAX_INCLUDE_BYTES, "bytes_reported": False}
 
     def _expand_ssh(self, path: Path, content: str, depth: int,
                     stack: tuple[Path, ...],
@@ -257,6 +261,17 @@ class HostReader:
                             segments.append({"reason": reason, "path": candidate,
                                              "source": str(path)})
                         elif included:
+                            size = len(included.encode("utf-8"))
+                            if int(budget["bytes_remaining"]) < size:
+                                # One finding for the whole audit; this file
+                                # was read but its directives are not applied.
+                                if not budget["bytes_reported"]:
+                                    segments.append({
+                                        "reason": "too-many-include-bytes",
+                                        "path": candidate, "source": str(path)})
+                                    budget["bytes_reported"] = True
+                                continue
+                            budget["bytes_remaining"] = int(budget["bytes_remaining"]) - size
                             segments.extend(self._expand_ssh(
                                 candidate_path, included, depth + 1, stack, budget))
                 continue
