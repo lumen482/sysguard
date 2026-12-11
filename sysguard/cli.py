@@ -55,17 +55,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--quiet", action="store_true", help="suppress stdout, keep the exit code")
     parser.add_argument("--only", help=f"comma-separated checks to run: {','.join(_ALL_CHECKS)}")
     parser.add_argument("--warn-memory", type=float,
-                        help="warn below this %% of available memory (finite 0 < N <= 100)")
+                        help=f"warn below this %% of available memory (finite 0 < N <= 100; default {DEFAULT_WARN_MEMORY:g})")
     parser.add_argument("--critical-memory", type=float,
-                        help="critical below this %% of available memory (finite 0 < N <= 100)")
+                        help=f"critical below this %% of available memory (finite 0 < N <= 100; default {DEFAULT_CRITICAL_MEMORY:g})")
     parser.add_argument("--warn-disk", type=float,
-                        help="warn at this %% disk usage (finite 0 <= N <= 100)")
+                        help=f"warn at this %% disk usage (finite 0 <= N <= 100; default {DEFAULT_WARN_DISK:g})")
     parser.add_argument("--critical-disk", type=float,
-                        help="critical at this %% disk usage (finite 0 <= N < 100)")
+                        help=f"critical at this %% disk usage (finite 0 <= N < 100; default {DEFAULT_CRITICAL_DISK:g})")
     parser.add_argument("--warn-load-factor", type=float,
-                        help="warn at this load per CPU (finite N > 0)")
+                        help=f"warn at this load per CPU (finite N > 0; default {DEFAULT_WARN_LOAD_FACTOR:g})")
     parser.add_argument("--critical-load-factor", type=float,
-                        help="critical at this load per CPU (finite N > 0)")
+                        help=f"critical at this load per CPU (finite N > 0; default {DEFAULT_CRITICAL_LOAD_FACTOR:g})")
     parser.add_argument("--max-include-candidates", type=int,
                         help=f"maximum paths per Include glob (default {MAX_INCLUDE_CANDIDATES})")
     parser.add_argument("--max-include-files", type=int,
