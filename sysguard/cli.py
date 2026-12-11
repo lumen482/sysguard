@@ -13,6 +13,9 @@ from .report import Report
 
 _ALL_CHECKS = ("memory", "load", "disk", "ssh", "systemd")
 _DEFAULT_CHECKS = _ALL_CHECKS[:-1]
+DEFAULT_FORMAT = "text"
+DEFAULT_FAIL_ON = "warning"
+DEFAULT_DISK_PATH = "/"
 DEFAULT_WARN_MEMORY = 20.0
 DEFAULT_CRITICAL_MEMORY = 10.0
 DEFAULT_WARN_DISK = 85.0
@@ -47,11 +50,13 @@ _THRESHOLD_DOMAINS = {
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sysguard", description="Read-only Linux health and security checks")
-    parser.add_argument("--format", choices=("text", "json"), default="text")
-    parser.add_argument("--fail-on", choices=tuple(_FAIL_SEVERITIES), default="warning",
+    parser.add_argument("--format", choices=("text", "json"), default=DEFAULT_FORMAT,
+                        help=f"output format (default {DEFAULT_FORMAT})")
+    parser.add_argument("--fail-on", choices=tuple(_FAIL_SEVERITIES), default=DEFAULT_FAIL_ON,
                         help="minimum severity that exits 1; unknown also fails on a finding "
-                             "that could not be audited")
-    parser.add_argument("--disk-path", default="/")
+                             f"that could not be audited (default {DEFAULT_FAIL_ON})")
+    parser.add_argument("--disk-path", default=DEFAULT_DISK_PATH,
+                        help=f"filesystem to measure (default {DEFAULT_DISK_PATH})")
     parser.add_argument("--quiet", action="store_true", help="suppress stdout, keep the exit code")
     parser.add_argument("--only", help=f"comma-separated checks to run: {','.join(_ALL_CHECKS)}")
     parser.add_argument("--warn-memory", type=float,
