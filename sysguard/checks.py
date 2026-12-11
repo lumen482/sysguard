@@ -146,6 +146,7 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
     span_index = 0
     effective: dict[tuple[str, str], tuple[str, tuple[str, str, str], str | None]] = {}
     no_argument: list[Finding] = []
+    invalid_match: list[Finding] = []
     for index, line in enumerate(lines):
         while span_index < len(spans) and spans[span_index][0] <= index:
             source = spans[span_index][1]
@@ -170,6 +171,9 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
             # assignment of either spelling wins within a scope.
             key = _KBD_KEY
         if key == "match":
+            if _is_invalid_match_all(value):
+                invalid_match.append(_invalid_match_condition(value, source))
+                continue
             in_match_all = value.strip().lower() == "all"
             scope = f"Match {value}"
             continue
@@ -192,7 +196,7 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
     errors = [_include_error(str(reason), str(path),
                              None if including is None else str(including))
               for reason, path, including in (include_errors or ())]
-    return findings + errors + no_argument
+    return findings + errors + no_argument + invalid_match
 
 
 def check_reader_ssh(reader) -> tuple[list[Finding], bool]:
@@ -213,6 +217,29 @@ def check_reader_ssh(reader) -> tuple[list[Finding], bool]:
     if hasattr(reader, "ssh_config_sourced"):
         return check_ssh_config(reader.ssh_config_sourced()), True
     return check_ssh_config(reader.ssh_config()), True
+
+
+def _is_invalid_match_all(value: str) -> bool:
+    tokens = value.split()
+    return len(tokens) > 1 and any(token.lower() == "all" for token in tokens)
+
+
+def _invalid_match_condition(value: str, source: str | None) -> Finding:
+    # sshd refuses `all` with any other Match attribute, so the block under
+    # it was never audited as written: report it unknown, like a bare keyword.
+    detail = {
+        "scope": f"Match {value}",
+        "reason": "invalid-match-condition",
+    }
+    message = (
+        f'sshd Match condition "{value}" is invalid: '
+        '"all" cannot be combined with other Match attributes'
+    )
+    if source:
+        detail["path"] = source
+        detail["source"] = source
+        message += f" in {source}"
+    return Finding("ssh", "unknown", message, detail)
 
 
 def _no_argument(keyword: str, scope: str, source: str | None) -> Finding:
