@@ -163,6 +163,9 @@ class HostReader:
     # sshd allows several whitespace-separated Include patterns per line and
     # includes may nest; cap the nesting so a cycle cannot recurse forever.
     _MAX_INCLUDE_DEPTH = 8
+    # A single pattern can match an unbounded number of files; cap the
+    # breadth as well as the depth so one Include cannot exhaust memory (#50).
+    _MAX_INCLUDE_CANDIDATES = 256
 
     def _expand_ssh(self, path: Path, content: str, depth: int,
                     stack: tuple[Path, ...]) -> list[dict[str, str]]:
@@ -203,7 +206,15 @@ class HostReader:
                         # Relative patterns resolve against the directory of
                         # the file containing the Include, not the main config.
                         candidate_pattern = path.parent / candidate_pattern
-                    for candidate in sorted(glob.glob(str(candidate_pattern))):
+                    candidates = sorted(glob.glob(str(candidate_pattern)))
+                    if len(candidates) > self._MAX_INCLUDE_CANDIDATES:
+                        # Part of the config would not be audited: fail closed
+                        # with an unknown, and keep other patterns usable.
+                        segments.append({"reason": "too-many-includes",
+                                         "path": str(candidate_pattern),
+                                         "source": str(path)})
+                        continue
+                    for candidate in candidates:
                         candidate_path = Path(candidate)
                         if self._symlinked_components(candidate_path, path.parent.parent):
                             # A symlinked directory in the Include path hides
