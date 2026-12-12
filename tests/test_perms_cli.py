@@ -1,0 +1,106 @@
+"""CLI wiring for the opt-in perms check — RED tests for #15."""
+
+import json
+import os
+import stat
+from types import SimpleNamespace
+
+import pytest
+
+from sysguard.cli import DEFAULT_PERM_PATHS, _ALL_CHECKS, _DEFAULT_CHECKS, run
+from sysguard.host import HostReader
+
+
+class Reader:
+    def meminfo(self):
+        return "MemTotal: 1000 kB\nMemAvailable: 150 kB\n"
+
+    def loadavg(self):
+        return "1.00 1.00 1.00 1/10 1\n"
+
+    def ssh_config(self):
+        return "PermitRootLogin yes\n"
+
+    def cpu_count(self):
+        return 4
+
+    def disk_usage(self, path):
+        return 10.0
+
+    def lstat(self, path):
+        if str(path) == "/tmp":
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o1777, st_uid=0)
+        raise FileNotFoundError(2, "No such file or directory", str(path))
+
+
+def _run(args, reader=None):
+    run(["--format", "json", "--fail-on", "none", *args], reader=reader or Reader())
+
+
+def _findings(capsys):
+    return json.loads(capsys.readouterr().out)["findings"]
+
+
+def test_only_perms_runs_only_the_perms_check(capsys):
+    _run(["--only", "perms"])
+
+    findings = _findings(capsys)
+    assert {f["check"] for f in findings} == {"perms"}
+    assert {f["detail"]["path"] for f in findings} == set(DEFAULT_PERM_PATHS)
+
+
+def test_perms_is_opt_in_and_is_not_in_the_default_set():
+    assert "perms" in _ALL_CHECKS
+    assert "perms" not in _DEFAULT_CHECKS
+    assert _DEFAULT_CHECKS == ("memory", "load", "disk", "ssh")
+
+
+def test_with_perms_adds_the_check_to_defaults(capsys):
+    _run(["--with-perms"])
+
+    checks = {f["check"] for f in _findings(capsys)}
+    assert "perms" in checks
+    assert {"memory", "load", "disk"} <= checks
+    assert "systemd" not in checks
+
+
+def test_perms_paths_can_be_overridden(capsys):
+    _run(["--only", "perms", "--perms-paths", "/var/tmp,/tmp"])
+
+    findings = _findings(capsys)
+    assert [f["detail"]["path"] for f in findings] == ["/var/tmp", "/tmp"]
+    assert findings[0]["severity"] == "unknown"  # the fake reader lacks /var/tmp
+
+
+def test_empty_perms_paths_is_a_usage_error(capsys):
+    with pytest.raises(SystemExit) as exc:
+        _run(["--only", "perms", "--perms-paths", ",,,"])
+    assert exc.value.code == 2
+    assert "no paths selected" in capsys.readouterr().err
+
+
+def test_reader_without_lstat_reports_unknown(capsys):
+    class NoLstat(Reader):
+        lstat = None
+
+    _run(["--only", "perms"], reader=NoLstat())
+
+    (finding,) = _findings(capsys)
+    assert finding["severity"] == "unknown"
+    assert finding["detail"]["reason"] == "unavailable"
+
+
+def test_host_reader_lstat_never_follows_symlinks(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(target, target_is_directory=True)
+
+    reader = HostReader()
+    info = reader.lstat(link)
+
+    assert stat.S_ISLNK(info.st_mode)
+
+
+def test_default_perm_paths_are_documented_and_stable():
+    assert DEFAULT_PERM_PATHS == ("/tmp", "/var/tmp")

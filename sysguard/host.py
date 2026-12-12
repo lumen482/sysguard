@@ -352,3 +352,7 @@ class HostReader:
     def disk_usage_bytes(self, path: str) -> tuple[int, int, int]:
         usage = shutil.disk_usage(path)
         return usage.total, usage.used, usage.free
+
+    def lstat(self, path: str) -> os.stat_result:
+        """Read one path's metadata without following symlinks (#15)."""
+        return os.lstat(path)

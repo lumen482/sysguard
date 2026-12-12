@@ -4,15 +4,17 @@ import argparse
 import json
 import math
 
-from .checks import (Finding, check_reader_ssh, evaluate_disk, evaluate_load,
-                     evaluate_memory)
+from .checks import (Finding, check_reader_ssh, check_world_writable,
+                     evaluate_disk, evaluate_load, evaluate_memory)
 from .host import (MAX_INCLUDE_BYTES, MAX_INCLUDE_CANDIDATES, MAX_INCLUDE_FILES,
                    HostReader, SystemdUnavailable)
 from .proc import parse_loadavg, parse_meminfo
 from .report import Report
 
-_ALL_CHECKS = ("memory", "load", "disk", "ssh", "systemd")
-_DEFAULT_CHECKS = _ALL_CHECKS[:-1]
+_ALL_CHECKS = ("memory", "load", "disk", "ssh", "systemd", "perms")
+_DEFAULT_CHECKS = ("memory", "load", "disk", "ssh")
+_OPT_IN_FLAGS = {"systemd": "--with-systemd", "perms": "--with-perms"}
+DEFAULT_PERM_PATHS = ("/tmp", "/var/tmp")
 DEFAULT_FORMAT = "text"
 DEFAULT_FAIL_ON = "warning"
 DEFAULT_DISK_PATH = "/"
@@ -60,8 +62,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--quiet", action="store_true", help="suppress stdout, keep the exit code")
     parser.add_argument("--only", help=f"comma-separated checks to run: {','.join(_ALL_CHECKS)} "
                                        f"(default {','.join(_DEFAULT_CHECKS)}; "
-                                       f"add {','.join(c for c in _ALL_CHECKS if c not in _DEFAULT_CHECKS)} "
-                                       "with --with-systemd)")
+                                       + "; ".join(
+                                           f"add {name} with {_OPT_IN_FLAGS[name]}"
+                                           for name in _ALL_CHECKS if name in _OPT_IN_FLAGS
+                                       ) + ")")
     parser.add_argument("--warn-memory", type=float,
                         help=f"warn below this %% of available memory (finite 0 < N <= 100; default {DEFAULT_WARN_MEMORY:g})")
     parser.add_argument("--critical-memory", type=float,
@@ -82,6 +86,12 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"maximum included UTF-8 bytes per audit (default {MAX_INCLUDE_BYTES})")
     parser.add_argument("--with-systemd", action="store_true",
                         help="include read-only failed-systemd-unit checks")
+    parser.add_argument("--with-perms", action="store_true",
+                        help="include the targeted world-writable directory check")
+    parser.add_argument("--perms-paths",
+                        default=",".join(DEFAULT_PERM_PATHS),
+                        help=f"comma-separated directories for the perms check "
+                             f"(default {','.join(DEFAULT_PERM_PATHS)})")
     return parser
 
 
@@ -98,6 +108,11 @@ def run(argv=None, reader=None) -> int:
             parser.error(f"unknown check(s): {', '.join(unknown)}")
     if args.with_systemd and "systemd" not in selected:
         selected = (*selected, "systemd")
+    if args.with_perms and "perms" not in selected:
+        selected = (*selected, "perms")
+    perm_paths = tuple(name.strip() for name in args.perms_paths.split(",") if name.strip())
+    if "perms" in selected and not perm_paths:
+        parser.error(f"no paths selected in --perms-paths: {args.perms_paths!r}")
     for warn_name, critical_name, check in _THRESHOLD_PAIRS:
         for name in (warn_name, critical_name):
             low, low_inclusive, high, high_inclusive, description = _THRESHOLD_DOMAINS[name]
@@ -209,6 +224,13 @@ def run(argv=None, reader=None) -> int:
                         "systemd.failed", "warning",
                         f"{unit['unit']}: {unit['description']}", detail,
                     ))
+    if "perms" in selected:
+        lstat = getattr(reader, "lstat", None) if reader is not None else None
+        if not callable(lstat):
+            findings.append(Finding("perms", "unknown", "perms check unavailable",
+                                    {"reason": "unavailable"}))
+        else:
+            findings.extend(check_world_writable(perm_paths, lstat))
     report = Report(findings)
     if not args.quiet:
         if args.format == "json":
