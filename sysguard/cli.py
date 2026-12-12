@@ -92,6 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
                         default=",".join(DEFAULT_PERM_PATHS),
                         help=f"comma-separated directories for the perms check "
                              f"(default {','.join(DEFAULT_PERM_PATHS)})")
+    parser.add_argument("--perms-group-writable", action="store_true",
+                        help="also warn on group-writable directories without sticky bit "
+                             "(default off)")
     return parser
 
 
@@ -230,7 +233,7 @@ def run(argv=None, reader=None) -> int:
             findings.append(Finding("perms", "unknown", "perms check unavailable",
                                     {"reason": "unavailable"}))
         else:
-            findings.extend(check_world_writable(perm_paths, lstat))
+            findings.extend(check_world_writable(perm_paths, lstat, args.perms_group_writable))
     report = Report(findings)
     if not args.quiet:
         if args.format == "json":

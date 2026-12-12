@@ -59,11 +59,14 @@ def evaluate_load(loadavg: dict, cpu_count: int, warn_factor: float = 2.0,
 
 
 def check_world_writable(paths: Iterable[str | Path],
-                         lstat: Callable[[str | Path], stat_result]) -> list[Finding]:
+                         lstat: Callable[[str | Path], stat_result],
+                         group_writable: bool = False) -> list[Finding]:
     """Report world-writable directories without the sticky bit (#15).
 
     One ``lstat`` per configured path: no descent, no symlink following and no
     writes. Readers own the syscall so this function stays pure and testable.
+    When ``group_writable`` is enabled, group-writable directories without the
+    sticky bit also produce a separate finding (#87).
     """
     findings: list[Finding] = []
     for path in paths:
@@ -90,7 +93,8 @@ def check_world_writable(paths: Iterable[str | Path],
             continue
         if not stat.S_ISDIR(info.st_mode):  # non-directories are skipped
             continue
-        if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
+        sticky = bool(mode & stat.S_ISVTX)
+        if mode & stat.S_IWOTH and not sticky:
             findings.append(Finding(
                 "perms.world_writable", "warning",
                 f"{path}: world-writable directory without sticky bit",
@@ -99,6 +103,12 @@ def check_world_writable(paths: Iterable[str | Path],
         else:
             findings.append(Finding("perms", "ok", f"{path}: directory mode {detail['mode']}",
                                     detail))
+        if group_writable and mode & stat.S_IWGRP and not sticky:
+            findings.append(Finding(
+                "perms.group_writable", "warning",
+                f"{path}: group-writable directory without sticky bit",
+                {**detail, "owner": info.st_uid, "group": info.st_gid},
+            ))
     return findings
 
 
