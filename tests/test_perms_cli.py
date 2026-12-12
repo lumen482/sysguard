@@ -118,3 +118,17 @@ def test_strict_fail_on_exits_one_for_a_configured_symlink(capsys):
     finding = _findings(capsys)[0]
     assert finding["severity"] == "unknown"
     assert finding["detail"]["reason"] == "symlink"
+
+
+def test_group_writable_flag_is_opt_in_from_the_cli(capsys):
+    class GroupReader(Reader):
+        def lstat(self, path):
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o2775, st_uid=1, st_gid=2)
+
+    _run(["--only", "perms", "--perms-paths", "/srv/shared"], reader=GroupReader())
+    assert "perms.group_writable" not in {f["check"] for f in _findings(capsys)}
+
+    _run(["--only", "perms", "--perms-paths", "/srv/shared", "--perms-group-writable"],
+         reader=GroupReader())
+    warning = next(f for f in _findings(capsys) if f["check"] == "perms.group_writable")
+    assert warning["detail"]["group"] == 2

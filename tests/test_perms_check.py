@@ -9,8 +9,8 @@ import pytest
 from sysguard.checks import check_world_writable
 
 
-def fake_stat(mode, uid=1000):
-    return SimpleNamespace(st_mode=mode, st_uid=uid)
+def fake_stat(mode, uid=1000, gid=2000):
+    return SimpleNamespace(st_mode=mode, st_uid=uid, st_gid=gid)
 
 
 def test_sticky_world_writable_directory_is_ok(tmp_path):
@@ -23,13 +23,42 @@ def test_sticky_world_writable_directory_is_ok(tmp_path):
     assert finding.detail["mode"] == "1777"
 
 
-def test_world_writable_without_sticky_bit_is_a_warning(tmp_path):
+def test_world_writable_without_sticky_is_a_warning(tmp_path):
     (finding,) = check_world_writable(
         [tmp_path], lambda path: fake_stat(stat.S_IFDIR | 0o0777, uid=1234))
 
     assert finding.check == "perms.world_writable"
     assert finding.severity == "warning"
     assert finding.detail == {"path": str(tmp_path), "mode": "0777", "owner": 1234}
+
+
+def test_group_writable_without_sticky_is_a_warning_when_opted_in(tmp_path):
+    findings = check_world_writable(
+        [tmp_path], lambda path: fake_stat(stat.S_IFDIR | 0o2775, uid=1234, gid=99),
+        group_writable=True)
+
+    assert [(f.check, f.severity) for f in findings] == [
+        ("perms", "ok"), ("perms.group_writable", "warning")]
+    warning = findings[1]
+    assert warning.detail == {
+        "path": str(tmp_path), "mode": "2775", "owner": 1234, "group": 99}
+
+
+def test_group_writable_is_silent_by_default(tmp_path):
+    findings = check_world_writable(
+        [tmp_path], lambda path: fake_stat(stat.S_IFDIR | 0o2775))
+
+    assert [f.check for f in findings] == ["perms"]
+    assert findings[0].severity == "ok"
+
+
+def test_group_writable_with_sticky_bit_stays_ok_when_opted_in(tmp_path):
+    findings = check_world_writable(
+        [tmp_path], lambda path: fake_stat(stat.S_IFDIR | 0o3775),
+        group_writable=True)
+
+    assert [f.check for f in findings] == ["perms"]
+    assert findings[0].severity == "ok"
 
 
 def test_private_directory_is_ok(tmp_path):
