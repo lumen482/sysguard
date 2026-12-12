@@ -52,7 +52,7 @@ def test_group_writable_without_st_gid_degrades_to_unknown(tmp_path):
     assert finding.check == "perms"
     assert finding.severity == "unknown"
     assert finding.detail == {
-        "path": str(tmp_path), "mode": "0775", "reason": "missing-owner-info"}
+        "path": str(tmp_path), "mode": "2775", "reason": "missing-owner-info"}
 
 
 def test_group_writable_is_silent_by_default(tmp_path):
