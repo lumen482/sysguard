@@ -104,6 +104,12 @@ def check_world_writable(paths: Iterable[str | Path],
                 # Keep evaluating permissions that are independently known
                 # (notably world-writable); only the group verdict is unknown.
                 missing_group_info = True
+            else:
+                # A reader may supply None or another sentinel instead of
+                # omitting st_gid; that is missing owner info, not a gid (#97).
+                if not isinstance(group_id, int):
+                    missing_group_info = True
+                    group_id = None
         world_writable = bool(mode & stat.S_IWOTH and not sticky)
         if world_writable:
             findings.append(Finding(
