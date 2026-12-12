@@ -13,6 +13,7 @@ from .report import Report
 
 _ALL_CHECKS = ("memory", "load", "disk", "ssh", "systemd", "perms")
 _DEFAULT_CHECKS = ("memory", "load", "disk", "ssh")
+_OPT_IN_FLAGS = {"systemd": "--with-systemd", "perms": "--with-perms"}
 DEFAULT_PERM_PATHS = ("/tmp", "/var/tmp")
 DEFAULT_FORMAT = "text"
 DEFAULT_FAIL_ON = "warning"
@@ -61,8 +62,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--quiet", action="store_true", help="suppress stdout, keep the exit code")
     parser.add_argument("--only", help=f"comma-separated checks to run: {','.join(_ALL_CHECKS)} "
                                        f"(default {','.join(_DEFAULT_CHECKS)}; "
-                                       f"add {','.join(c for c in _ALL_CHECKS if c not in _DEFAULT_CHECKS)} "
-                                       "with --with-systemd)")
+                                       + "; ".join(
+                                           f"add {name} with {_OPT_IN_FLAGS[name]}"
+                                           for name in _ALL_CHECKS if name in _OPT_IN_FLAGS
+                                       ) + ")")
     parser.add_argument("--warn-memory", type=float,
                         help=f"warn below this %% of available memory (finite 0 < N <= 100; default {DEFAULT_WARN_MEMORY:g})")
     parser.add_argument("--critical-memory", type=float,

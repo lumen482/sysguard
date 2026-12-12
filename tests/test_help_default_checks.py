@@ -18,7 +18,10 @@ def test_only_help_states_the_default_set():
     assert match.group(1).split(",") == list(cli._DEFAULT_CHECKS)
 
 
-def test_only_help_names_how_to_add_the_opt_in_checks():
+def test_only_help_names_how_to_add_each_opt_in_check():
     opt_in = [name for name in cli._ALL_CHECKS if name not in cli._DEFAULT_CHECKS]
-    assert opt_in == ["systemd"]
-    assert "--with-systemd" in only_help()
+    assert opt_in == ["systemd", "perms"]
+    text = only_help()
+    assert "add systemd with --with-systemd" in text
+    assert "add perms with --with-perms" in text
+    assert "add systemd,perms with" not in text
