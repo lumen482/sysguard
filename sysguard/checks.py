@@ -81,7 +81,14 @@ def check_world_writable(paths: Iterable[str | Path],
             continue
         mode = stat.S_IMODE(info.st_mode)
         detail["mode"] = format(mode, "04o")
-        if not stat.S_ISDIR(info.st_mode):  # symlinks and files are skipped
+        if stat.S_ISLNK(info.st_mode):
+            # The operator asked us to audit this path; an un-followable
+            # symlink is not an all-clear (#86). lstat never reads the target.
+            findings.append(Finding("perms", "unknown",
+                                    f"{path}: symlink cannot be audited",
+                                    {**detail, "reason": "symlink"}))
+            continue
+        if not stat.S_ISDIR(info.st_mode):  # non-directories are skipped
             continue
         if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
             findings.append(Finding(
