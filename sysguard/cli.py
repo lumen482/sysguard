@@ -50,6 +50,14 @@ _THRESHOLD_DOMAINS = {
 }
 
 
+def _perms_paths(values) -> tuple[str, ...]:
+    if values is None:
+        return DEFAULT_PERM_PATHS
+    return tuple(dict.fromkeys(
+        name.strip() for value in values for name in value.split(",") if name.strip()
+    ))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sysguard", description="Read-only Linux health and security checks")
     parser.add_argument("--format", choices=("text", "json"), default=DEFAULT_FORMAT,
@@ -88,9 +96,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="include read-only failed-systemd-unit checks")
     parser.add_argument("--with-perms", action="store_true",
                         help="include the targeted world-writable directory check")
-    parser.add_argument("--perms-paths",
-                        default=",".join(DEFAULT_PERM_PATHS),
-                        help=f"comma-separated directories for the perms check "
+    parser.add_argument("--perms-paths", action="append",
+                        help=f"comma-separated directories for the perms check; may be repeated "
                              f"(default {','.join(DEFAULT_PERM_PATHS)})")
     parser.add_argument("--perms-group-writable", action="store_true",
                         help="also warn on group-writable directories without sticky bit "
@@ -113,7 +120,7 @@ def run(argv=None, reader=None) -> int:
         selected = (*selected, "systemd")
     if args.with_perms and "perms" not in selected:
         selected = (*selected, "perms")
-    perm_paths = tuple(name.strip() for name in args.perms_paths.split(",") if name.strip())
+    perm_paths = _perms_paths(args.perms_paths)
     if "perms" in selected and not perm_paths:
         parser.error(f"no paths selected in --perms-paths: {args.perms_paths!r}")
     for warn_name, critical_name, check in _THRESHOLD_PAIRS:
