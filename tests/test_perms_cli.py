@@ -72,6 +72,54 @@ def test_perms_paths_can_be_overridden(capsys):
     assert findings[0]["severity"] == "unknown"  # the fake reader lacks /var/tmp
 
 
+@pytest.mark.parametrize("values, expected", [
+    (["/srv/a", "/srv/b"], ["/srv/a", "/srv/b"]),
+    ([" /srv/a, /srv/b,", "/srv/b,/srv/c,/srv/a"], ["/srv/a", "/srv/b", "/srv/c"]),
+    ([",,,", " /srv/a "], ["/srv/a"]),
+    (["/srv/a", ",,,"], ["/srv/a"]),
+])
+def test_repeated_perms_paths_preserve_unique_paths(capsys, values, expected):
+    class RecordingReader(Reader):
+        def __init__(self):
+            self.paths = []
+
+        def lstat(self, path):
+            self.paths.append(str(path))
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o0755, st_uid=1000)
+
+    reader = RecordingReader()
+    args = ["--only", "perms"]
+    for value in values:
+        args.extend(["--perms-paths", value])
+    _run(args, reader=reader)
+
+    assert reader.paths == expected
+    assert [f["detail"]["path"] for f in _findings(capsys)] == expected
+
+
+def test_repeated_empty_perms_paths_fail_before_lstat(capsys):
+    class NoAccessReader(Reader):
+        def lstat(self, path):
+            raise AssertionError("invalid paths must fail before lstat")
+
+    with pytest.raises(SystemExit) as exc:
+        _run(["--only", "perms", "--perms-paths", ",,,", "--perms-paths", "  "],
+             reader=NoAccessReader())
+
+    assert exc.value.code == 2
+    assert "no paths selected" in capsys.readouterr().err
+
+
+def test_perms_paths_help_documents_repetition_and_default(capsys):
+    with pytest.raises(SystemExit) as exc:
+        run(["--help"])
+
+    assert exc.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "may be repeated" in help_text
+    assert "/tmp,/var/tmp" in help_text
+
+
 def test_empty_perms_paths_is_a_usage_error(capsys):
     with pytest.raises(SystemExit) as exc:
         _run(["--only", "perms", "--perms-paths", ",,,"])

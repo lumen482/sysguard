@@ -35,7 +35,7 @@ python3 -m sysguard --format json --fail-on none
 | `--warn-load-factor N` / `--critical-load-factor N` | Load per effective CPU (defaults 2 / 4). |
 | `--with-systemd` | Include failed-systemd-unit checks (read-only, 5s timeout). |
 | `--with-perms` | Include the targeted world-writable directory check. |
-| `--perms-paths PATHS` | Comma-separated directories for `perms` (default `/tmp,/var/tmp`); one `lstat` per path, no descent. |
+| `--perms-paths PATHS` | Comma-separated directories for `perms`; may be repeated. Explicit paths replace the default `/tmp,/var/tmp`; whitespace and empty entries are removed, duplicates are checked once in first-seen order. One `lstat` per path, no descent. |
 | `--perms-group-writable` | Also warn on group-writable directories without the sticky bit (default off; additive `perms.group_writable` finding). |
 | `--max-include-candidates N` | Maximum paths expanded per `Include` glob (default 256). |
 | `--max-include-files N` | Maximum included files per audit (default 1024). |
