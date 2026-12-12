@@ -63,12 +63,15 @@ def test_other_os_error_is_unknown_with_the_reason(tmp_path):
     assert finding.detail["reason"] == "Permission denied"
 
 
-def test_symlink_is_skipped_without_being_followed(tmp_path):
-    # A world-writable symlink mode must never be treated as a directory.
-    findings = check_world_writable(
-        [tmp_path], lambda path: fake_stat(stat.S_IFLNK | 0o0777))
+def test_configured_symlink_is_unknown_without_being_followed(tmp_path):
+    # #86: a configured symlink must never produce a clean or empty verdict.
+    path = tmp_path / "link"
+    (finding,) = check_world_writable([path], lambda _: fake_stat(stat.S_IFLNK | 0o0777))
 
-    assert findings == []
+    assert finding.check == "perms"
+    assert finding.severity == "unknown"
+    assert finding.detail == {"path": str(path), "mode": "0777", "reason": "symlink"}
+    assert "target" not in finding.detail
 
 
 def test_regular_file_is_skipped(tmp_path):

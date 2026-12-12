@@ -11,7 +11,7 @@ Read-only Linux health and security checks. No writes, no shell calls, no third-
 | `disk` | `shutil.disk_usage` | filesystem at/above 85% (critical at 95%); detail includes the checked path and byte totals |
 | `ssh.*` | `/etc/ssh/sshd_config` + `Include` drop-ins | `PermitRootLogin yes`, `PasswordAuthentication yes`, `X11Forwarding yes`, `KbdInteractiveAuthentication yes` (and its deprecated alias), `PermitEmptyPasswords yes` |
 | `systemd.failed` | `systemctl --failed --no-legend --plain` (opt-in) | one warning per failed unit; `detail` includes `load`, `active` and `sub` when available |
-| `perms` / `perms.world_writable` | `os.lstat` on a small path list (opt-in) | one warning per world-writable directory without the sticky bit; `detail` includes `path`, octal `mode` and `owner`. Missing paths are `unknown`; symlinks and non-directories are skipped. This is a targeted check with no filesystem walk. |
+| `perms` / `perms.world_writable` | `os.lstat` on a small path list (opt-in) | one warning per world-writable directory without the sticky bit; `detail` includes `path`, octal `mode` and `owner`. Missing paths are `unknown`; a configured symlink is `unknown` with `detail.reason="symlink"` (never followed); regular files are skipped. This is a targeted check with no filesystem walk. |
 
 ## Usage
 

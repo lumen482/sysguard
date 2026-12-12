@@ -104,3 +104,17 @@ def test_host_reader_lstat_never_follows_symlinks(tmp_path):
 
 def test_default_perm_paths_are_documented_and_stable():
     assert DEFAULT_PERM_PATHS == ("/tmp", "/var/tmp")
+
+
+def test_strict_fail_on_exits_one_for_a_configured_symlink(capsys):
+    class SymlinkReader(Reader):
+        def lstat(self, path):
+            return SimpleNamespace(st_mode=stat.S_IFLNK | 0o0777, st_uid=1000)
+
+    code = run(["--format", "json", "--fail-on", "unknown",
+                "--only", "perms", "--perms-paths", "/tmp"], reader=SymlinkReader())
+
+    assert code == 1
+    finding = _findings(capsys)[0]
+    assert finding["severity"] == "unknown"
+    assert finding["detail"]["reason"] == "symlink"
