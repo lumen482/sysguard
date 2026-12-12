@@ -1,7 +1,11 @@
 """Pure, side-effect-free health and security checks."""
 
 import math
+import stat
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from os import stat_result
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,43 @@ def evaluate_load(loadavg: dict, cpu_count: int, warn_factor: float = 2.0,
         if average is not None:
             detail[f"load{window}_per_cpu"] = round(average / cpu_count, 2)
     return Finding("load", severity, f"1m load per CPU: {ratio:.2f}", detail)
+
+
+def check_world_writable(paths: Iterable[str | Path],
+                         lstat: Callable[[str | Path], stat_result]) -> list[Finding]:
+    """Report world-writable directories without the sticky bit (#15).
+
+    One ``lstat`` per configured path: no descent, no symlink following and no
+    writes. Readers own the syscall so this function stays pure and testable.
+    """
+    findings: list[Finding] = []
+    for path in paths:
+        detail = {"path": str(path)}
+        try:
+            info = lstat(path)
+        except FileNotFoundError:
+            findings.append(Finding("perms", "unknown", f"cannot stat {path}",
+                                    {**detail, "reason": "missing"}))
+            continue
+        except OSError as exc:
+            reason = exc.strerror or type(exc).__name__
+            findings.append(Finding("perms", "unknown", f"cannot stat {path}: {reason}",
+                                    {**detail, "reason": reason}))
+            continue
+        mode = stat.S_IMODE(info.st_mode)
+        detail["mode"] = format(mode, "04o")
+        if not stat.S_ISDIR(info.st_mode):  # symlinks and files are skipped
+            continue
+        if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
+            findings.append(Finding(
+                "perms.world_writable", "warning",
+                f"{path}: world-writable directory without sticky bit",
+                {**detail, "owner": info.st_uid},
+            ))
+        else:
+            findings.append(Finding("perms", "ok", f"{path}: directory mode {detail['mode']}",
+                                    detail))
+    return findings
 
 
 _KBD_KEY = "kbdinteractiveauthentication"
