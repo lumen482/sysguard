@@ -1,4 +1,4 @@
-"""Targeted world-writable directory check — RED tests for #15."""
+""""Targeted world-writable directory check — RED tests for #15."""
 
 import os
 import stat
@@ -42,6 +42,32 @@ def test_group_writable_without_sticky_is_a_warning_when_opted_in(tmp_path):
     warning = findings[1]
     assert warning.detail == {
         "path": str(tmp_path), "mode": "2775", "owner": 1234, "group": 99}
+
+
+def test_group_writable_without_st_gid_degrades_to_unknown(tmp_path):
+    reader = lambda path: SimpleNamespace(st_mode=stat.S_IFDIR | 0o2775, st_uid=1234)
+
+    (finding,) = check_world_writable([tmp_path], reader, group_writable=True)
+
+    assert finding.check == "perms"
+    assert finding.severity == "unknown"
+    assert finding.detail == {
+        "path": str(tmp_path), "mode": "2775", "reason": "missing-owner-info"}
+
+
+def test_world_writable_warning_is_preserved_without_st_gid(tmp_path):
+    reader = lambda path: SimpleNamespace(st_mode=stat.S_IFDIR | 0o0777, st_uid=1234)
+
+    findings = check_world_writable([tmp_path], reader, group_writable=True)
+
+    assert [(finding.check, finding.severity) for finding in findings] == [
+        ("perms.world_writable", "warning"),
+        ("perms", "unknown"),
+    ]
+    assert findings[0].detail == {
+        "path": str(tmp_path), "mode": "0777", "owner": 1234}
+    assert findings[1].detail == {
+        "path": str(tmp_path), "mode": "0777", "reason": "missing-owner-info"}
 
 
 def test_group_writable_is_silent_by_default(tmp_path):

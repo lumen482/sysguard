@@ -1,4 +1,6 @@
 import json
+import stat
+from types import SimpleNamespace
 
 from sysguard.cli import run
 
@@ -35,3 +37,26 @@ def test_run_text_output_lists_all_checks(capsys):
     assert code == 0
     for name in ("memory", "load", "disk", "ssh.root_login"):
         assert name in out
+
+def test_run_preserves_world_writable_warning_when_st_gid_is_missing(capsys):
+    class Reader(FakeReader):
+        def lstat(self, path):
+            assert path == "/synthetic/shared"
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o0777, st_uid=1000)
+
+    code = run([
+        "--only", "perms",
+        "--format", "json",
+        "--fail-on", "warning",
+        "--perms-paths", "/synthetic/shared",
+        "--perms-group-writable",
+    ], reader=Reader())
+
+    data = json.loads(capsys.readouterr().out)
+    assert code == 1
+    assert [(finding["check"], finding["severity"])
+            for finding in data["findings"]] == [
+        ("perms.world_writable", "warning"),
+        ("perms", "unknown"),
+    ]
+    assert data["findings"][1]["detail"]["reason"] == "missing-owner-info"

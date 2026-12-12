@@ -94,20 +94,37 @@ def check_world_writable(paths: Iterable[str | Path],
         if not stat.S_ISDIR(info.st_mode):  # non-directories are skipped
             continue
         sticky = bool(mode & stat.S_ISVTX)
-        if mode & stat.S_IWOTH and not sticky:
+        needs_group_finding = group_writable and mode & stat.S_IWGRP and not sticky
+        group_id = None
+        missing_group_info = False
+        if needs_group_finding:
+            try:
+                group_id = info.st_gid
+            except AttributeError:
+                # Keep evaluating permissions that are independently known
+                # (notably world-writable); only the group verdict is unknown.
+                missing_group_info = True
+        world_writable = bool(mode & stat.S_IWOTH and not sticky)
+        if world_writable:
             findings.append(Finding(
                 "perms.world_writable", "warning",
                 f"{path}: world-writable directory without sticky bit",
                 {**detail, "owner": info.st_uid},
             ))
-        else:
+        if missing_group_info:
+            findings.append(Finding(
+                "perms", "unknown",
+                f"{path}: group ownership information is unavailable",
+                {**detail, "reason": "missing-owner-info"},
+            ))
+        elif not world_writable:
             findings.append(Finding("perms", "ok", f"{path}: directory mode {detail['mode']}",
                                     detail))
-        if group_writable and mode & stat.S_IWGRP and not sticky:
+        if needs_group_finding and not missing_group_info:
             findings.append(Finding(
                 "perms.group_writable", "warning",
                 f"{path}: group-writable directory without sticky bit",
-                {**detail, "owner": info.st_uid, "group": info.st_gid},
+                {**detail, "owner": info.st_uid, "group": group_id},
             ))
     return findings
 
