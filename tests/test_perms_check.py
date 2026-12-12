@@ -55,6 +55,21 @@ def test_group_writable_without_st_gid_degrades_to_unknown(tmp_path):
         "path": str(tmp_path), "mode": "2775", "reason": "missing-owner-info"}
 
 
+def test_world_writable_warning_is_preserved_without_st_gid(tmp_path):
+    reader = lambda path: SimpleNamespace(st_mode=stat.S_IFDIR | 0o0777, st_uid=1234)
+
+    findings = check_world_writable([tmp_path], reader, group_writable=True)
+
+    assert [(finding.check, finding.severity) for finding in findings] == [
+        ("perms.world_writable", "warning"),
+        ("perms", "unknown"),
+    ]
+    assert findings[0].detail == {
+        "path": str(tmp_path), "mode": "0777", "owner": 1234}
+    assert findings[1].detail == {
+        "path": str(tmp_path), "mode": "0777", "reason": "missing-owner-info"}
+
+
 def test_group_writable_is_silent_by_default(tmp_path):
     findings = check_world_writable(
         [tmp_path], lambda path: fake_stat(stat.S_IFDIR | 0o2775))
