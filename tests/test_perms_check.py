@@ -124,3 +124,26 @@ def test_only_configured_paths_are_stat_ed_no_walk(tmp_path):
     assert finding.severity == "ok"  # tmp_path itself is private
     assert finding.detail["path"] == str(tmp_path)
     nested.chmod(0o0700)
+
+
+def test_group_writable_without_st_gid_degrades_to_unknown(tmp_path):
+    reader = lambda path: SimpleNamespace(st_mode=stat.S_IFDIR | 0o775, st_uid=1000)
+
+    findings = check_world_writable([tmp_path], reader, group_writable=True)
+
+    assert [(f.check, f.severity) for f in findings] == [
+        ("perms", "ok"), ("perms", "unknown")]
+    assert findings[1].detail == {
+        "path": str(tmp_path), "mode": "0775", "reason": "missing-owner-info"}
+
+
+def test_st_gid_is_not_read_when_group_check_is_off(tmp_path):
+    class NoGid:
+        st_mode, st_uid = stat.S_IFDIR | 0o775, 1000
+
+        @property
+        def st_gid(self):
+            raise AssertionError("st_gid read")
+
+    (finding,) = check_world_writable([tmp_path], lambda path: NoGid())
+    assert finding.severity == "ok"

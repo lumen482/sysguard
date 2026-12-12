@@ -104,11 +104,17 @@ def check_world_writable(paths: Iterable[str | Path],
             findings.append(Finding("perms", "ok", f"{path}: directory mode {detail['mode']}",
                                     detail))
         if group_writable and mode & stat.S_IWGRP and not sticky:
-            findings.append(Finding(
-                "perms.group_writable", "warning",
-                f"{path}: group-writable directory without sticky bit",
-                {**detail, "owner": info.st_uid, "group": info.st_gid},
-            ))
+            gid = getattr(info, "st_gid", None)
+            if gid is None:  # fail closed: no ownership info is not an all-clear (#92)
+                findings.append(Finding(
+                    "perms", "unknown", f"{path}: group ownership unavailable",
+                    {**detail, "reason": "missing-owner-info"}))
+            else:
+                findings.append(Finding(
+                    "perms.group_writable", "warning",
+                    f"{path}: group-writable directory without sticky bit",
+                    {**detail, "owner": info.st_uid, "group": gid},
+                ))
     return findings
 
 
