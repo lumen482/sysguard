@@ -58,7 +58,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--disk-path", default=DEFAULT_DISK_PATH,
                         help=f"filesystem to measure (default {DEFAULT_DISK_PATH})")
     parser.add_argument("--quiet", action="store_true", help="suppress stdout, keep the exit code")
-    parser.add_argument("--only", help=f"comma-separated checks to run: {','.join(_ALL_CHECKS)}")
+    parser.add_argument("--only", help=f"comma-separated checks to run: {','.join(_ALL_CHECKS)} "
+                                       f"(default {','.join(_DEFAULT_CHECKS)}; "
+                                       f"add {','.join(c for c in _ALL_CHECKS if c not in _DEFAULT_CHECKS)} "
+                                       "with --with-systemd)")
     parser.add_argument("--warn-memory", type=float,
                         help=f"warn below this %% of available memory (finite 0 < N <= 100; default {DEFAULT_WARN_MEMORY:g})")
     parser.add_argument("--critical-memory", type=float,
