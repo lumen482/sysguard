@@ -98,11 +98,13 @@ def check_world_writable(paths: Iterable[str | Path],
         group_id = None
         missing_group_info = False
         if needs_group_finding:
-            try:
-                group_id = info.st_gid
-            except AttributeError:
-                # Keep evaluating permissions that are independently known
-                # (notably world-writable); only the group verdict is unknown.
+            group_id = getattr(info, "st_gid", None)
+            # A reader without st_gid, or with a non-integer sentinel such as
+            # None, gives no usable gid (#92, #97). Keep evaluating permissions
+            # that are independently known (notably world-writable); only the
+            # group verdict is unknown. bool is an int subclass but not a gid.
+            if not isinstance(group_id, int) or isinstance(group_id, bool):
+                group_id = None
                 missing_group_info = True
         world_writable = bool(mode & stat.S_IWOTH and not sticky)
         if world_writable:

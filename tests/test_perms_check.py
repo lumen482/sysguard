@@ -70,6 +70,47 @@ def test_world_writable_warning_is_preserved_without_st_gid(tmp_path):
         "path": str(tmp_path), "mode": "0777", "reason": "missing-owner-info"}
 
 
+@pytest.mark.parametrize("gid", [None, "2000", 2000.0, True], ids=repr)
+def test_group_writable_with_a_non_integer_st_gid_degrades_to_unknown(tmp_path, gid):
+    reader = lambda path: SimpleNamespace(
+        st_mode=stat.S_IFDIR | 0o2775, st_uid=1234, st_gid=gid)
+
+    (finding,) = check_world_writable([tmp_path], reader, group_writable=True)
+
+    assert finding.check == "perms"
+    assert finding.severity == "unknown"
+    assert finding.detail == {
+        "path": str(tmp_path), "mode": "2775", "reason": "missing-owner-info"}
+
+
+@pytest.mark.parametrize("gid", [None, "2000"], ids=repr)
+def test_world_writable_warning_is_preserved_with_a_non_integer_st_gid(tmp_path, gid):
+    reader = lambda path: SimpleNamespace(
+        st_mode=stat.S_IFDIR | 0o0777, st_uid=1234, st_gid=gid)
+
+    findings = check_world_writable([tmp_path], reader, group_writable=True)
+
+    assert [(finding.check, finding.severity) for finding in findings] == [
+        ("perms.world_writable", "warning"),
+        ("perms", "unknown"),
+    ]
+    assert findings[0].detail == {
+        "path": str(tmp_path), "mode": "0777", "owner": 1234}
+    assert findings[1].detail == {
+        "path": str(tmp_path), "mode": "0777", "reason": "missing-owner-info"}
+    assert all("group" not in finding.detail for finding in findings)
+
+
+def test_group_writable_with_gid_zero_is_still_a_warning(tmp_path):
+    findings = check_world_writable(
+        [tmp_path], lambda path: fake_stat(stat.S_IFDIR | 0o2775, uid=1234, gid=0),
+        group_writable=True)
+
+    assert [(f.check, f.severity) for f in findings] == [
+        ("perms", "ok"), ("perms.group_writable", "warning")]
+    assert findings[1].detail["group"] == 0
+
+
 def test_group_writable_is_silent_by_default(tmp_path):
     findings = check_world_writable(
         [tmp_path], lambda path: fake_stat(stat.S_IFDIR | 0o2775))
