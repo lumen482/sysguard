@@ -23,9 +23,9 @@ SSHD = shutil.which("sshd")
 pytestmark = pytest.mark.skipif(SSHD is None, reason="sshd not on PATH")
 
 CONNECTION = "user=alice,host=example.com,addr=10.0.0.1"
-BASE = (
-    "HostKey /etc/ssh/ssh_host_ed25519_key\n"
-    "PidFile /run/sysguard-harness.pid\n"
+BASE_TEMPLATE = (
+    "HostKey {hostkey}\n"
+    "PidFile {pidfile}\n"
     "AuthorizedKeysFile /dev/null\n"
 )
 
@@ -57,9 +57,28 @@ def _sshd_effective(config: Path) -> dict:
     return values
 
 
+def _hostkey(tmp_path: Path) -> Path:
+    """One throwaway host key per test dir (no /etc/ssh dependency)."""
+    key = tmp_path / "ssh_host_ed25519_key"
+    if not key.exists():
+        subprocess.run(
+            ["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(key)],
+            capture_output=True, text=True, timeout=60, check=True)
+    return key
+
+
+def _usable(config: Path) -> bool:
+    """True iff the reference accepts the harness fixture at all."""
+    return _sshd_t(config) == 0
+
+
 def _write(tmp_path: Path, body: str) -> Path:
     config = tmp_path / "sshd_config"
-    config.write_text(BASE + body, encoding="utf-8")
+    base = BASE_TEMPLATE.format(hostkey=_hostkey(tmp_path),
+                                  pidfile=tmp_path / "sshd.pid")
+    config.write_text(base + body, encoding="utf-8")
+    if not _usable(config):
+        pytest.skip("sshd fixture not usable here (e.g. no privilege separation dir)")
     return config
 
 
