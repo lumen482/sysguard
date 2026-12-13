@@ -232,6 +232,7 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
     effective: dict[tuple[str, str], tuple[str, tuple[str, str, str], str | None]] = {}
     no_argument: list[Finding] = []
     invalid_match: list[Finding] = []
+    malformed: list[Finding] = []
     for index, line in enumerate(lines):
         while span_index < len(spans) and spans[span_index][0] <= index:
             source = spans[span_index][1]
@@ -240,11 +241,24 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
         if not stripped or stripped.startswith("#"):
             continue
         parts = stripped.split(None, 1)
+        if len(parts) == 1 and "=" in parts[0]:
+            # sshd accepts KEY=value with no whitespace (#105); split it here
+            # so the attached form is not mistaken for a bare keyword.
+            head, _, tail = parts[0].partition("=")
+            if tail.split("#", 1)[0].strip():
+                parts = [head, tail]
         if len(parts) != 2:
             # sshd refuses a keyword with no argument, whatever the keyword:
             # skipping the line would report a broken config as an all-clear.
             # Fail closed and keep linting the rest of the file (#37, #63).
-            no_argument.append(_no_argument(parts[0], scope, source))
+            # A bare `Match` is the same class of error (#109): report it as
+            # an invalid condition and do not leave the old scope in place.
+            if parts[0].partition("=")[0].lower() == "match":
+                invalid_match.append(_invalid_match_condition("", source))
+                scope = "Match (invalid)"
+                in_match_all = False
+            else:
+                no_argument.append(_no_argument(parts[0].partition("=")[0], scope, source))
             continue
         key, value = parts[0], parts[1].split("#", 1)[0].strip()
         if "=" in key:
@@ -256,13 +270,41 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
             # assignment of either spelling wins within a scope.
             key = _KBD_KEY
         if key == "match":
-            if _is_invalid_match_all(value):
+            if not value or _is_invalid_match_all(value):
+                # sshd rejects a bare/comment-only Match and `all` combined
+                # with other criteria (#66, #109): nothing under it was
+                # audited as written, so fail closed and attribute the
+                # following lines to no scope rather than to global.
                 invalid_match.append(_invalid_match_condition(value, source))
+                scope = "Match (invalid)"
+                in_match_all = False
                 continue
             in_match_all = value.strip().lower() == "all"
             scope = f"Match {value}"
             continue
         rule = _INSECURE_SSH.get(key)
+        if rule:
+            # sshd strips one pair of surrounding double quotes (#106) and
+            # rejects extra tokens after the value (#107); both must be
+            # modelled or a rejected line would read as a clean pass.
+            tokens = value.split()
+            if len(tokens) != 1:
+                malformed.append(_malformed_value(
+                    key, "extra-argument" if tokens else "malformed-value",
+                    scope, source))
+                continue
+            token = tokens[0]
+            if token.count('"') == 1 or token == '""':
+                malformed.append(_malformed_value(
+                    key, "malformed-value", scope, source))
+                continue
+            if len(token) >= 2 and token[0] == '"' and token[-1] == '"':
+                token = token[1:-1]
+                if not token:
+                    malformed.append(_malformed_value(
+                        key, "malformed-value", scope, source))
+                    continue
+            value = token
         if in_match_all:
             match_all_overrides.add(key)
         if rule:
@@ -281,7 +323,7 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
     errors = [_include_error(str(reason), str(path),
                              None if including is None else str(including))
               for reason, path, including in (include_errors or ())]
-    return findings + errors + no_argument + invalid_match
+    return findings + errors + no_argument + invalid_match + malformed
 
 
 def check_reader_ssh(reader) -> tuple[list[Finding], bool]:
@@ -305,8 +347,32 @@ def check_reader_ssh(reader) -> tuple[list[Finding], bool]:
 
 
 def _is_invalid_match_all(value: str) -> bool:
+    # `all` is only valid alone, or as the whole value of one criterion
+    # (`Match User all`, #108). As a second pattern/criterion (`Match User
+    # alice all`, `Match all User bob`) sshd refuses the line (#66), which
+    # `sshd -t` confirms for both orders.
     tokens = value.split()
-    return len(tokens) > 1 and any(token.lower() == "all" for token in tokens)
+    if len(tokens) <= 1:
+        return False
+    if tokens[0].lower() == "all":
+        return True
+    criteria = [t for t in tokens if t.lower() == "all"]
+    return len(criteria) == 1 and len(tokens) > 2
+
+
+def _malformed_value(keyword: str, reason: str, scope: str,
+                     source: str | None) -> Finding:
+    # A value sshd rejects or cannot tokenise was never applied: fail
+    # closed with the keyword and scope named (#106, #107).
+    detail = {"scope": scope, "reason": reason, "keyword": keyword}
+    message = f'sshd directive "{keyword}" has a malformed value'
+    if reason == "extra-argument":
+        message = f'sshd directive "{keyword}" has extra arguments'
+    if source:
+        detail["path"] = source
+        detail["source"] = source
+        message += f" in {source}"
+    return Finding("ssh", "unknown", message, detail)
 
 
 def _invalid_match_condition(value: str, source: str | None) -> Finding:
