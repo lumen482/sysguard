@@ -25,3 +25,20 @@ def test_json_contract_documents_perms_details():
     assert 'reason="symlink"' in contract
     assert "`perms.group_writable`" in contract
     assert "`detail.group`" in contract
+
+
+def test_readme_documents_targeted_perms_examples():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "### Targeted permission check" in readme
+    assert (
+        "python3 -m sysguard --with-perms --format json --fail-on unknown"
+        in readme
+    )
+    assert (
+        "python3 -m sysguard --only perms --perms-paths /srv/shared "
+        "--perms-group-writable --fail-on unknown" in readme
+    )
+    lowered = readme.lower()
+    assert "lstat" in lowered
+    assert "unknown" in lowered
+    assert "--fail-on unknown" in readme

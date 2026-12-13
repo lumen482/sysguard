@@ -22,6 +22,17 @@ python3 -m pytest -q
 python3 -m sysguard --format json --fail-on none
 ```
 
+### Targeted permission check
+
+The `perms` check is opt-in and targeted rather than a filesystem audit:
+
+```sh
+python3 -m sysguard --with-perms --format json --fail-on unknown
+python3 -m sysguard --only perms --perms-paths /srv/shared --perms-group-writable --fail-on unknown
+```
+
+It performs one `lstat` per configured path, with no descent, no symlink following, and no writes. `perms.world_writable` and `perms.group_writable` are warnings, while missing paths, symlinks, and unavailable owner ids are `unknown` and fail under `--fail-on unknown`. The default path list is `/tmp,/var/tmp`, and `--perms-paths` may be repeated ([#89](https://github.com/lumen482/sysguard/issues/89)).
+
 `--fail-on` accepts `none`, `unknown`, `warning`, or `critical`. Exit code is `1` only when a finding meets the chosen threshold, so sysguard is safe to use in CI. `unknown` is the strict mode for CI: a check that could not be audited (an unreadable `sshd_config`, an unusable disk total) also exits `1`, so a host cannot pass with a green job when nothing was measured. Use `--quiet --fail-on unknown --format json` to keep the JSON report and the exit code without the text output. `--quiet` suppresses output while keeping the exit code. The [JSON contract](docs/json-schema.md) documents `schema_version`, fields, severities, and exit codes.
 
 | Flag | Meaning |
