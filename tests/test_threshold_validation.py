@@ -71,3 +71,43 @@ def test_nan_thresholds_cannot_downgrade_a_critical_finding_to_ok():
         run(["--only", "memory", "--warn-memory", "nan", "--critical-memory", "nan"],
             reader=Reader())
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("check,flag,value,relation", [
+    ("memory", "--critical-memory", "50", "lower than"),
+    ("memory", "--warn-memory", "5", "lower than"),
+    ("memory", "--critical-memory", "20", "lower than"),
+    ("memory", "--warn-memory", "10", "lower than"),
+    ("disk", "--critical-disk", "10", "greater than"),
+    ("disk", "--warn-disk", "99", "greater than"),
+    ("disk", "--critical-disk", "85", "greater than"),
+    ("disk", "--warn-disk", "95", "greater than"),
+    ("load", "--critical-load-factor", "1", "greater than"),
+    ("load", "--warn-load-factor", "5", "greater than"),
+    ("load", "--critical-load-factor", "2", "greater than"),
+    ("load", "--warn-load-factor", "4", "greater than"),
+])
+def test_single_threshold_rejects_invalid_pair_with_default(
+    check, flag, value, relation, capsys, monkeypatch,
+):
+    def no_host_access(**kwargs):
+        pytest.fail("invalid thresholds must fail before creating a host reader")
+
+    monkeypatch.setattr("sysguard.cli.HostReader", no_host_access)
+    with pytest.raises(SystemExit) as exc:
+        run(["--only", check, flag, value])
+
+    assert exc.value.code == 2
+    assert f"--critical-{check} must be {relation} --warn-{check}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("check,flag,value", [
+    ("memory", "--critical-memory", "5"),
+    ("memory", "--warn-memory", "30"),
+    ("disk", "--critical-disk", "99"),
+    ("disk", "--warn-disk", "70"),
+    ("load", "--critical-load-factor", "8"),
+    ("load", "--warn-load-factor", "1"),
+])
+def test_single_threshold_accepts_valid_pair_with_default(check, flag, value):
+    assert run(["--only", check, flag, value, "--fail-on", "none"], reader=Reader()) == 0

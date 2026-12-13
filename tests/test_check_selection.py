@@ -71,7 +71,8 @@ def test_empty_only_is_rejected_before_reader_access(capsys):
 
 
 def test_memory_thresholds_can_be_overridden(capsys):
-    run(["--format", "json", "--fail-on", "none", "--warn-memory", "10"], reader=Reader())
+    run(["--format", "json", "--fail-on", "none", "--warn-memory", "10",
+         "--critical-memory", "5"], reader=Reader())
     memory = next(f for f in _findings(capsys) if f["check"] == "memory")
     assert memory["severity"] == "ok"
 
@@ -84,6 +85,7 @@ def test_inverted_thresholds_are_rejected_before_checks_run(capsys):
 
 
 def test_disk_thresholds_can_be_overridden(capsys):
-    run(["--format", "json", "--fail-on", "none", "--critical-disk", "5"], reader=Reader())
+    run(["--format", "json", "--fail-on", "none", "--warn-disk", "1",
+         "--critical-disk", "5"], reader=Reader())
     disk = next(f for f in _findings(capsys) if f["check"] == "disk")
     assert disk["severity"] == "critical"

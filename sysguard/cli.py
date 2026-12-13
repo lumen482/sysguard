@@ -25,9 +25,9 @@ DEFAULT_CRITICAL_DISK = 95.0
 DEFAULT_WARN_LOAD_FACTOR = 2.0
 DEFAULT_CRITICAL_LOAD_FACTOR = 4.0
 _THRESHOLD_PAIRS = (
-    ("warn_memory", "critical_memory", "memory"),
-    ("warn_disk", "critical_disk", "disk"),
-    ("warn_load_factor", "critical_load_factor", "load"),
+    ("warn_memory", "critical_memory", "memory", DEFAULT_WARN_MEMORY, DEFAULT_CRITICAL_MEMORY),
+    ("warn_disk", "critical_disk", "disk", DEFAULT_WARN_DISK, DEFAULT_CRITICAL_DISK),
+    ("warn_load_factor", "critical_load_factor", "load", DEFAULT_WARN_LOAD_FACTOR, DEFAULT_CRITICAL_LOAD_FACTOR),
 )
 _FAIL_SEVERITIES = {
     "none": set(),
@@ -123,7 +123,7 @@ def run(argv=None, reader=None) -> int:
     perm_paths = _perms_paths(args.perms_paths)
     if "perms" in selected and not perm_paths:
         parser.error(f"no paths selected in --perms-paths: {args.perms_paths!r}")
-    for warn_name, critical_name, check in _THRESHOLD_PAIRS:
+    for warn_name, critical_name, check, default_warn, default_critical in _THRESHOLD_PAIRS:
         for name in (warn_name, critical_name):
             low, low_inclusive, high, high_inclusive, description = _THRESHOLD_DOMAINS[name]
             value = getattr(args, name)
@@ -137,11 +137,12 @@ def run(argv=None, reader=None) -> int:
                              f"{description}, got {value}")
         warn = getattr(args, warn_name)
         critical = getattr(args, critical_name)
-        if warn is not None and critical is not None:
-            inverted = critical >= warn if check == "memory" else critical <= warn
-            if inverted:
-                relation = "lower than" if check == "memory" else "greater than"
-                parser.error(f"--critical-{check} must be {relation} --warn-{check}")
+        warn = default_warn if warn is None else warn
+        critical = default_critical if critical is None else critical
+        inverted = critical >= warn if check == "memory" else critical <= warn
+        if inverted:
+            relation = "lower than" if check == "memory" else "greater than"
+            parser.error(f"--critical-{check} must be {relation} --warn-{check}")
 
     for name in ("max_include_candidates", "max_include_files", "max_include_bytes"):
         value = getattr(args, name)
