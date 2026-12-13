@@ -20,7 +20,7 @@ def evaluate_memory(meminfo: dict[str, int], warn_below: float = 20.0,
                     critical_below: float = 10.0) -> Finding:
     total = meminfo.get("MemTotal")
     available = meminfo.get("MemAvailable")
-    if not total or total < 0 or available is None or available > total:
+    if not total or total < 0 or available is None or available < 0 or available > total:
         return Finding("memory", "unknown", "MemTotal/MemAvailable missing or invalid")
     percent = 100.0 * available / total
     if percent < critical_below:
@@ -440,7 +440,9 @@ def evaluate_disk(used_percent: float | None, warn_at: float = 85.0, critical_at
             detail["path"] = path
         return Finding("disk", "unknown", "disk usage could not be computed", detail)
     if (not isinstance(used_percent, (int, float)) or not math.isfinite(used_percent)
-            or used_percent < 0):
+            or not 0.0 <= used_percent <= 100.0):
+        # A real filesystem cannot exceed 100% or go negative; publishing either
+        # as critical/ok would be a fabricated measurement (#110).
         return Finding("disk", "unknown",
                        f"invalid disk usage percentage: {used_percent}")
     if used_percent >= critical_at:
