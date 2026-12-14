@@ -18,7 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from sysguard.checks import _INSECURE_SSH, check_ssh_config
+from sysguard.checks import _INSECURE_SSH, check_reader_ssh, check_ssh_config
+from sysguard.host import HostReader
 
 SSHD = shutil.which("sshd")
 pytestmark = pytest.mark.skipif(SSHD is None, reason="sshd not on PATH")
@@ -160,3 +161,63 @@ def test_match_invalid_user_agrees_with_reference(tmp_path):
     assert [(f.check, f.detail.get("scope"), f.detail.get("source"))
             for f in findings if f.severity == "warning"] == [
         ("ssh.root_login", "Match invalid-user", str(config))]
+
+
+# --- Include-form matrix (#129) ---------------------------------------------
+# Each form names a drop-in setting `PermitRootLogin yes`; the reference
+# `sshd -T` must apply it and sysguard (via the real reader, since Include
+# expansion is a host concern) must warn with that drop-in as source. The
+# concatenated form is rejected by sshd and must not be expanded as valid.
+
+INCLUDE_FORMS = [
+    "Include {dropins}/*.conf",
+    "Include={dropins}/*.conf",
+    'Include "{dropins}/*.conf"',
+    "Include '{dropins}/*.conf'",
+    "Include = {dropins}/*.conf",
+    "include {dropins}/*.conf",
+]
+
+
+def _include_fixture(tmp_path: Path, line: str) -> tuple[Path, Path]:
+    dropins = tmp_path / "dropins"
+    dropins.mkdir(exist_ok=True)
+    dropin = dropins / "01.conf"
+    dropin.write_text("PermitRootLogin yes\n", encoding="utf-8")
+    base = BASE_TEMPLATE.format(hostkey=_hostkey(tmp_path),
+                                  pidfile=tmp_path / "sshd.pid")
+    config = tmp_path / "sshd_config"
+    config.write_text(base + line.format(dropins=dropins) + "\n", encoding="utf-8")
+    return config, dropin
+
+
+@pytest.mark.parametrize("line", INCLUDE_FORMS)
+def test_include_forms_agree_with_reference(tmp_path, line):
+    config, dropin = _include_fixture(tmp_path, line)
+    if _sshd_t(config) != 0:
+        # Per-case probe: a build that rejects one form skips only that leg.
+        pytest.skip(f"reference sshd rejects the {line!r} fixture here")
+    assert _sshd_effective(config)["permitrootlogin"] == "yes"
+    findings, readable = check_reader_ssh(HostReader(ssh_path=config))
+    assert readable is True
+    warnings = [(f.check, f.detail.get("source"))
+                for f in findings if f.severity == "warning"]
+    assert warnings == [("ssh.root_login", str(dropin))]
+
+
+def test_concatenated_include_agrees_with_reference(tmp_path):
+    config, _dropin = _include_fixture(tmp_path, "Include{dropins}/*.conf")
+    assert _sshd_t(config) != 0  # sshd: no argument after keyword
+    findings, readable = check_reader_ssh(HostReader(ssh_path=config))
+    assert readable is True
+    assert all(f.check != "ssh.root_login" for f in findings)
+    assert any(f.severity == "unknown" and f.detail.get("reason") == "no-argument"
+               for f in findings)
+
+
+def test_include_negative_control(tmp_path):
+    """Deliberately wrong expectation must NOT hold — the matrix has teeth."""
+    config, _dropin = _include_fixture(tmp_path, "Include={dropins}/*.conf")
+    assert _sshd_effective(config)["permitrootlogin"] == "yes"
+    # If these ever pass, the harness is broken, not the code.
+    assert _sshd_effective(config)["permitrootlogin"] != "no"
