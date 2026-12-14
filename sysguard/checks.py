@@ -333,8 +333,9 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
                 value = " ".join(x for x in (tail, value) if x).strip()
             elif head.lower() == "match":
                 value = value
-            else:
+            elif tail:
                 value = tail.split("#", 1)[0].strip()
+            # else: `KEY= value` — the value lives in parts[1] (#136).
             key = head
         key = key.lower()
         if key in _KBD_ALIASES:
@@ -374,9 +375,14 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
                 key, "unknown-keyword", scope, source))
             continue
         if rule:
-            # sshd strips one pair of surrounding double quotes (#106) and
-            # rejects extra tokens after the value (#107); both must be
-            # modelled or a rejected line would read as a clean pass.
+            # sshd strips one pair of surrounding single or double quotes
+            # (#106, #136) and rejects extra tokens after the value (#107);
+            # both must be modelled or a rejected line would read as a
+            # clean pass. A spaced `=` before the value is also accepted
+            # and normalised in `value` above (#136); a leading `=` token
+            # here means the separator was spaced on both sides.
+            if value.startswith("="):
+                value = value[1:].lstrip()
             tokens = value.split()
             if len(tokens) != 1:
                 malformed.append(_malformed_value(
@@ -388,12 +394,18 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
                 malformed.append(_malformed_value(
                     key, "malformed-value", scope, source))
                 continue
-            if len(token) >= 2 and token[0] == '"' and token[-1] == '"':
+            if len(token) >= 2 and token[0] in "\"'" and token[-1] == token[0]:
                 token = token[1:-1]
                 if not token:
                     malformed.append(_malformed_value(
                         key, "malformed-value", scope, source))
                     continue
+            if "'" in token:
+                # A stray single quote (unbalanced, or inside the value)
+                # has no pair to strip: fail closed like a lone `"`.
+                malformed.append(_malformed_value(
+                    key, "malformed-value", scope, source))
+                continue
             value = token
             domain = _VALUE_DOMAINS.get(key)
             if domain is not None and value.lower() not in domain:

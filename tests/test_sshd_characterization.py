@@ -255,3 +255,37 @@ def test_extended_root_login_values_stay_silent(tmp_path, body):
     if _sshd_t(config) != 0:
         pytest.skip(f"reference sshd rejects the {body!r} fixture here")
     assert check_ssh_config(body) == []
+
+
+# --- Spaced-equals / single-quote forms (#136) -------------------------------
+# sshd accepts KEY = value, KEY= value, KEY =value and one pair of single
+# quotes; sysguard must warn/fire exactly like the plain form.
+
+@pytest.mark.parametrize("body,keyword", [
+    ("PermitRootLogin = yes\n", "permitrootlogin"),
+    ("PermitRootLogin= yes\n", "permitrootlogin"),
+    ("PermitRootLogin =yes\n", "permitrootlogin"),
+    ("PermitRootLogin 'yes'\n", "permitrootlogin"),
+    ("PasswordAuthentication = yes\n", "passwordauthentication"),
+    ("X11Forwarding 'yes'\n", "x11forwarding"),
+])
+def test_spaced_eq_and_single_quote_forms_agree(tmp_path, body, keyword):
+    config = _write(tmp_path, body)
+    if _sshd_t(config) != 0:
+        pytest.skip(f"reference sshd rejects the {body!r} fixture here")
+    assert _sshd_effective(config)[keyword] == "yes"
+    findings = check_ssh_config(body)
+    assert any(f.severity == "warning" for f in findings), (body, findings)
+
+
+def test_match_negation_still_agrees_with_reference(tmp_path):
+    """Controls: negated criteria and spaced `=` in Match stay rejected."""
+    for body in ("Match !User bob\nPermitRootLogin yes\n",
+                 "Match User = alice\nPermitRootLogin yes\n"):
+        config = _write(tmp_path, body)
+        if _sshd_t(config) == 0:
+            pytest.skip(f"reference sshd accepts the {body!r} fixture here")
+        findings = check_ssh_config(body)
+        assert any(f.severity == "unknown"
+                   and f.detail.get("reason") == "invalid-match-condition"
+                   for f in findings), (body, findings)
