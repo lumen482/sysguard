@@ -263,8 +263,17 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
             continue
         key, value = parts[0], parts[1].split("#", 1)[0].strip()
         if "=" in key:
-            key, _, value = key.partition("=")
-            value = value.split("#", 1)[0].strip()
+            head, _, tail = key.partition("=")
+            # `Match=User alice`: the criterion value continues in `parts[1]`
+            # and must be kept whole (#118); `PermitRootLogin=` takes the
+            # value from after the `=` only.
+            if head.lower() == "match" and tail:
+                value = " ".join(x for x in (tail, value) if x).strip()
+            elif head.lower() == "match":
+                value = value
+            else:
+                value = tail.split("#", 1)[0].strip()
+            key = head
         key = key.lower()
         if key in _KBD_ALIASES:
             # sshd treats the deprecated name as the same keyword: the first
@@ -284,6 +293,16 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
             scope = f"Match {value}"
             continue
         rule = _INSECURE_SSH.get(key)
+        if rule is None and key.startswith("match") and key != "match":
+            # sshd rejects `MatchUser` & friends as bad configuration options
+            # (exit 255): the line — and the block under it — was never
+            # applied as written. Fail closed, and do not leave the previous
+            # scope in place, exactly like an invalid Match (#118).
+            malformed.append(_malformed_value(
+                key, "unknown-keyword", scope, source))
+            scope = "Match (invalid)"
+            in_match_all = False
+            continue
         if rule:
             # sshd strips one pair of surrounding double quotes (#106) and
             # rejects extra tokens after the value (#107); both must be
