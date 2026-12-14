@@ -7,8 +7,9 @@ agree: a warning iff sshd's effective value is risky, and `unknown` iff
 sshd rejects the file. The whole module is skipped when `sshd` is absent,
 so CI stays green on hosts without it (skip, not fail).
 
-Local fixture: the host keys under /etc/ssh make `sshd -T` work without
-generating keys or touching the network (read-only `-T`/`-t` modes only).
+The harness also checks Match-scoped warnings against a fixed connection,
+including negated and list patterns and an invalid-user condition. Throwaway
+host keys are generated locally; sshd runs only in read-only `-T`/`-t` modes.
 """
 
 import shutil
@@ -45,9 +46,9 @@ def _sshd_t(config: Path) -> int:
         capture_output=True, text=True, timeout=30).returncode
 
 
-def _sshd_effective(config: Path) -> dict:
+def _sshd_effective(config: Path, connection: str = CONNECTION) -> dict:
     out = subprocess.run(
-        [SSHD, "-T", "-f", str(config), "-C", CONNECTION],
+        [SSHD, "-T", "-f", str(config), "-C", connection],
         capture_output=True, text=True, timeout=30, check=True).stdout
     values = {}
     for line in out.splitlines():
@@ -76,9 +77,10 @@ def _write(tmp_path: Path, body: str) -> Path:
     config = tmp_path / "sshd_config"
     base = BASE_TEMPLATE.format(hostkey=_hostkey(tmp_path),
                                   pidfile=tmp_path / "sshd.pid")
-    config.write_text(base + body, encoding="utf-8")
+    config.write_text(base, encoding="utf-8")
     if not _usable(config):
         pytest.skip("sshd fixture not usable here (e.g. no privilege separation dir)")
+    config.write_text(base + body, encoding="utf-8")
     return config
 
 
@@ -125,3 +127,32 @@ def test_negative_control(tmp_path):
     # If this assertion ever passes, the harness is broken, not the code.
     assert not any(f.check == "ssh.root_login" for f in findings)
     assert _sshd_effective(config)["permitrootlogin"] != "yes"
+
+
+@pytest.mark.parametrize("body,scope,effective", [
+    ("Match User alice\n PermitRootLogin yes\n", "Match User alice", "yes"),
+    ("PermitRootLogin yes\nMatch all\n PermitRootLogin no\n", None, "no"),
+    ("Match User *,!bob\n PermitRootLogin yes\n", "Match User *,!bob", "yes"),
+    ("PermitRootLogin no\nMatch User !alice\n PermitRootLogin yes\n", "Match User !alice", "no"),
+    ("Match User alice,bob\n PermitRootLogin yes\n", "Match User alice,bob", "yes"),
+])
+def test_match_scopes_agree_with_reference(tmp_path, body, scope, effective):
+    config = _write(tmp_path, body)
+    assert _sshd_t(config) == 0
+    assert _sshd_effective(config)["permitrootlogin"] == effective
+    findings = check_ssh_config(body, sources=[(1, str(config))])
+    warnings = [(f.check, f.detail.get("scope"), f.detail.get("source"))
+                for f in findings if f.severity == "warning"]
+    expected = [] if scope is None else [("ssh.root_login", scope, str(config))]
+    assert warnings == expected
+
+
+def test_match_invalid_user_agrees_with_reference(tmp_path):
+    body = "Match invalid-user\n PermitRootLogin yes\n"
+    config = _write(tmp_path, body)
+    assert _sshd_t(config) == 0
+    assert _sshd_effective(config, CONNECTION + ",invalid-user")["permitrootlogin"] == "yes"
+    findings = check_ssh_config(body, sources=[(1, str(config))])
+    assert [(f.check, f.detail.get("scope"), f.detail.get("source"))
+            for f in findings if f.severity == "warning"] == [
+        ("ssh.root_login", "Match invalid-user", str(config))]
