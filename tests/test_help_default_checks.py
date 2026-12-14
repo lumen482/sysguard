@@ -22,6 +22,9 @@ def test_only_help_names_how_to_add_each_opt_in_check():
     opt_in = [name for name in cli._ALL_CHECKS if name not in cli._DEFAULT_CHECKS]
     assert opt_in == ["systemd", "perms"]
     text = only_help()
-    assert "add systemd with --with-systemd" in text
-    assert "add perms with --with-perms" in text
-    assert "add systemd,perms with" not in text
+    # --only is authoritative (#139): naming a check there runs it; the
+    # --with-* flags only add to whatever --only (or the default) selected.
+    assert "--only replaces the default set" in text
+    assert "with-systemd also adds systemd" in text
+    assert "with-perms also adds perms" in text
+    assert "add systemd with" not in text

@@ -70,8 +70,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--quiet", action="store_true", help="suppress stdout, keep the exit code")
     parser.add_argument("--only", help=f"comma-separated checks to run: {','.join(_ALL_CHECKS)} "
                                        f"(default {','.join(_DEFAULT_CHECKS)}; "
+                                       f"--only replaces the default set; "
                                        + "; ".join(
-                                           f"add {name} with {_OPT_IN_FLAGS[name]}"
+                                           f"{_OPT_IN_FLAGS[name]} also adds {name}"
                                            for name in _ALL_CHECKS if name in _OPT_IN_FLAGS
                                        ) + ")")
     parser.add_argument("--warn-memory", type=float,
