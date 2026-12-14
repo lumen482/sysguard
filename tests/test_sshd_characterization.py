@@ -221,3 +221,37 @@ def test_include_negative_control(tmp_path):
     assert _sshd_effective(config)["permitrootlogin"] == "yes"
     # If these ever pass, the harness is broken, not the code.
     assert _sshd_effective(config)["permitrootlogin"] != "no"
+
+
+# --- Value-domain matrix (#133) ----------------------------------------------
+# Out-of-domain values make sshd reject the file ("unsupported option");
+# sysguard must fail closed as unknown/malformed-value. Valid non-risky
+# values (incl. prohibit-password / forced-commands-only) stay silent.
+
+@pytest.mark.parametrize("body", [
+    "PermitRootLogin maybe\n",
+    "PasswordAuthentication maybe\n",
+    "X11Forwarding maybe\n",
+    "X11Forwarding auto\n",
+    "KbdInteractiveAuthentication maybe\n",
+    "PermitEmptyPasswords maybe\n",
+])
+def test_out_of_domain_values_agree_with_reference(tmp_path, body):
+    config = _write(tmp_path, body)
+    if _sshd_t(config) == 0:
+        # Per-case probe: a build accepting the value skips only this leg.
+        pytest.skip(f"reference sshd accepts the {body!r} fixture here")
+    findings = check_ssh_config(body)
+    assert any(f.severity == "unknown" and f.detail.get("reason") == "malformed-value"
+               for f in findings)
+
+
+@pytest.mark.parametrize("body", [
+    "PermitRootLogin prohibit-password\n",
+    "PermitRootLogin forced-commands-only\n",
+])
+def test_extended_root_login_values_stay_silent(tmp_path, body):
+    config = _write(tmp_path, body)
+    if _sshd_t(config) != 0:
+        pytest.skip(f"reference sshd rejects the {body!r} fixture here")
+    assert check_ssh_config(body) == []

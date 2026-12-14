@@ -153,6 +153,19 @@ _INSECURE_SSH = {
                              "PermitEmptyPasswords allows empty-password logins"),
 }
 
+# Accepted values per modelled keyword, from the reference `sshd -t` on
+# OpenSSH 10.2 (#133). A value outside the domain makes sshd reject the
+# whole file ("unsupported option", exit 255), so it fails closed as
+# malformed-value instead of reading as a clean pass. Keywords not
+# modelled here keep their accepted-but-unmodelled silence.
+_VALUE_DOMAINS = {
+    "permitrootlogin": {"yes", "no", "prohibit-password", "forced-commands-only"},
+    "passwordauthentication": {"yes", "no"},
+    "x11forwarding": {"yes", "no"},
+    _KBD_KEY: {"yes", "no"},
+    "permitemptypasswords": {"yes", "no"},
+}
+
 # Keywords this tool models. A line that names one of them and gives no
 # argument is a config sshd refuses, so it is reported instead of skipped.
 _KNOWN_SSH_KEYWORDS = set(_INSECURE_SSH) | _KBD_ALIASES | {"include", "match"}
@@ -382,6 +395,14 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
                         key, "malformed-value", scope, source))
                     continue
             value = token
+            domain = _VALUE_DOMAINS.get(key)
+            if domain is not None and value.lower() not in domain:
+                # sshd rejects the file for an out-of-domain value
+                # ("unsupported option", exit 255): fail closed and do
+                # not record an effective value for this scope (#133).
+                malformed.append(_malformed_value(
+                    key, "malformed-value", scope, source))
+                continue
         if in_match_all:
             match_all_overrides.add(key)
         if rule:
