@@ -184,6 +184,36 @@ class HostReader:
         return {"remaining": self._max_include_files, "reported": False,
                 "bytes_remaining": self._max_include_bytes, "bytes_reported": False}
 
+    @staticmethod
+    def _include_patterns(stripped: str) -> list[str] | None:
+        """Patterns for an `Include` line, or None when the line is not one.
+
+        sshd accepts `Include <glob>`, `Include=<glob>`, `Include = <glob>`
+        and a quoted pattern (`"..."` or `'...'`); all keywords are
+        case-insensitive. A concatenated `Include<glob>` is rejected by
+        sshd and stays an ordinary (audited, fail-closed) line (#127).
+        """
+        if not stripped or stripped.startswith("#"):
+            return None
+        parts = stripped.split(None, 1)
+        head = parts[0]
+        rest = parts[1] if len(parts) == 2 else ""
+        if "=" in head:
+            keyword, _, attached = head.partition("=")
+            if keyword.lower() != "include":
+                return None
+            # `Include=<glob>` and `Include= <glob>` both attach here.
+            rest = " ".join(x for x in (attached, rest) if x)
+        elif head.lower() != "include":
+            return None
+        tokens: list[str] = []
+        for token in rest.split("#", 1)[0].split():
+            if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
+                token = token[1:-1]
+            if token:
+                tokens.append(token)
+        return tokens
+
     def _expand_ssh(self, path: Path, content: str, depth: int,
                     stack: tuple[Path, ...],
                     budget: dict[str, int | bool] | None = None
@@ -210,12 +240,11 @@ class HostReader:
             # config; cutting there also keeps reader markers unforgeable.
             line = line.split("\x00", 1)[0]
             stripped = line.strip()
-            parts = stripped.split(None, 1)
-            if not stripped.startswith("#") and parts and parts[0].lower() == "include":
+            patterns = self._include_patterns(stripped)
+            if patterns is not None:
                 # Lines after the Include belong to this file again, so the
                 # segment is closed here and reopened below.
                 flush()
-                patterns = parts[1].split("#", 1)[0].split() if len(parts) == 2 else []
                 if not patterns:
                     # A bare or comment-only Include names nothing to read, so
                     # sshd rejects the file; report it instead of an all-clear.
