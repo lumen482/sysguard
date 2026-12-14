@@ -157,6 +157,55 @@ _INSECURE_SSH = {
 # argument is a config sshd refuses, so it is reported instead of skipped.
 _KNOWN_SSH_KEYWORDS = set(_INSECURE_SSH) | _KBD_ALIASES | {"include", "match"}
 
+# Keywords sshd accepts but sysguard does not model (the `sshd -T` key set on
+# OpenSSH 10.2, plus man-page-only directives sshd still parses: AllowUsers/
+# DenyUsers/AllowGroups/DenyGroups, HostCertificate, LogVerbose, SetEnv).
+# An unmodelled-but-real keyword is never an `unknown` finding (#124); only
+# names outside this set fail closed.
+_ACCEPTED_SSH_KEYWORDS = _KNOWN_SSH_KEYWORDS | {
+    "acceptenv", "addressfamily", "allowagentforwarding", "allowgroups",
+    "allowstreamlocalforwarding", "allowtcpforwarding", "allowusers",
+    "authenticationmethods", "authorizedkeyscommand",
+    "authorizedkeyscommanduser", "authorizedkeysfile",
+    "authorizedprincipalscommand", "authorizedprincipalscommanduser",
+    "authorizedprincipalsfile", "banner", "casignaturealgorithms",
+    "channeltimeout", "chrootdirectory", "ciphers", "clientalivecountmax",
+    "clientaliveinterval", "compression", "debianbanner", "denygroups",
+    "denyusers", "disableforwarding", "exposeauthinfo", "fingerprinthash",
+    "forcecommand", "gatewayports", "gssapiauthentication",
+    "gssapicleanupcredentials", "gssapikexalgorithms", "gssapikeyexchange",
+    "gssapistorecredentialsonrekey", "gssapistrictacceptorcheck",
+    "hostbasedacceptedalgorithms", "hostbasedauthentication",
+    "hostbasedusesnamefrompacketonly", "hostcertificate", "hostkey",
+    "hostkeyagent", "hostkeyalgorithms", "ignorerhosts",
+    "ignoreuserknownhosts", "ipqos", "kerberosauthentication",
+    "kerberosorlocalpasswd", "kerberosticketcleanup", "kexalgorithms",
+    "listenaddress", "login-gracetime", "logingracetime", "loglevel",
+    "logverbose", "macs", "maxauthtries", "maxsessions", "maxstartups",
+    "modulifile", "pamservicename", "permitlisten", "permitopen",
+    "permittty", "permittunnel", "permituserenvironment", "permituserrc",
+    "persourcemaxstartups", "persourcenetblocksize", "persourcepenalties",
+    "persourcepenaltyexemptlist", "pidfile", "port", "printlastlog",
+    "printmotd", "protocol", "pubkeyacceptedalgorithms", "pubkeyauthentication",
+    "pubkeyauthoptions", "refuseconnection", "rekeylimit", "requiredrsasize",
+    "revokedkeys", "securitykeyprovider", "setenv", "sshdauthpath",
+    "sshdsessionpath", "streamlocalbindmask", "streamlocalbindunlink",
+    "strictmodes", "subsystem", "syslogfacility", "tcpkeepalive",
+    "trustedusercakeys", "unusedconnectiontimeout", "usepam", "usedns",
+    "versionaddendum", "x11displayoffset", "x11uselocalhost", "xauthlocation",
+}
+
+# Match criteria sshd's `match_cfg_line` accepts (argument-taking ones plus
+# the argument-less `invalid-user` and the standalone `all`). Anything else
+# is rejected with "Unsupported Match attribute" (#125).
+_MATCH_CRITERIA = {
+    "user", "host", "address", "localaddress", "rdomain",
+    "invalid-user", "all",
+}
+# `localport` is a client-side (ssh_config) criterion only; sshd_config
+# rejects it, so it is deliberately absent above. Re-add only with a
+# reference-verified reason.
+
 
 # Older readers used NUL-prefixed marker lines to carry provenance inside the
 # config text. The parser no longer trusts the text for that (#34): any NUL
@@ -303,6 +352,14 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
             scope = "Match (invalid)"
             in_match_all = False
             continue
+        if rule is None and key not in _ACCEPTED_SSH_KEYWORDS:
+            # sshd refuses the whole file for an unknown keyword
+            # ("Bad configuration option", exit 255): nothing in it was
+            # applied as written, so fail closed wherever it appears (#124).
+            # Known-but-unmodelled keywords stay silent (no false findings).
+            malformed.append(_malformed_value(
+                key, "unknown-keyword", scope, source))
+            continue
         if rule:
             # sshd strips one pair of surrounding double quotes (#106) and
             # rejects extra tokens after the value (#107); both must be
@@ -380,11 +437,15 @@ def _is_invalid_match(value: str) -> bool:
         attrib = tokens[i].lower()
         if attrib == "all":
             return len(tokens) > 1
-        if attrib == "invalid-user":  # takes no argument
-            i += 1
-        elif "=" in attrib:  # `User=alice` form
-            if attrib.endswith("="):
+        if "=" in attrib:  # `User=alice` form
+            crit = attrib.partition("=")[0]
+            if crit not in _MATCH_CRITERIA or attrib.endswith("="):
                 return True
+            i += 1
+            continue
+        if attrib not in _MATCH_CRITERIA:  # unsupported attribute (#125)
+            return True
+        if attrib == "invalid-user":  # takes no argument
             i += 1
         elif i + 1 >= len(tokens):
             return True
@@ -401,6 +462,8 @@ def _malformed_value(keyword: str, reason: str, scope: str,
     message = f'sshd directive "{keyword}" has a malformed value'
     if reason == "extra-argument":
         message = f'sshd directive "{keyword}" has extra arguments'
+    if reason == "unknown-keyword":
+        message = f'sshd directive "{keyword}" is not a known keyword'
     if source:
         detail["path"] = source
         detail["source"] = source
