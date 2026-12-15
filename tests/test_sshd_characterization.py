@@ -300,9 +300,13 @@ def test_localport_agrees_with_reference(tmp_path):
     config = _write(tmp_path, body)
     if _sshd_t(config) != 0:
         pytest.skip("reference sshd rejects the LocalPort fixture here")
-    for lport, expected in (("2222", "yes"), ("22", "prohibit-password")):
-        spec = f"{CONNECTION},lport={lport}"
-        assert _sshd_effective(config, spec)["permitrootlogin"] == expected
+    assert _sshd_effective(config, f"{CONNECTION},lport=2222")[
+        "permitrootlogin"] == "yes"
+    # Non-matching port: the block must not apply. The spelling of the
+    # default varies by build (prohibit-password vs its without-password
+    # alias), so assert the contract — not `yes` — not the spelling.
+    assert _sshd_effective(config, f"{CONNECTION},lport=22")[
+        "permitrootlogin"] != "yes"
     findings = check_ssh_config(body)
     assert [(f.check, f.detail.get("scope")) for f in findings] == [
         ("ssh.root_login", "Match LocalPort 2222")]
