@@ -320,3 +320,20 @@ def test_localport_negative_control(tmp_path):
         pytest.skip("reference sshd rejects the LocalPort fixture here")
     assert _sshd_effective(config, f"{CONNECTION},lport=2222")[
         "permitrootlogin"] != "prohibit-password"
+
+
+# --- LocalPort value domain (#143) -------------------------------------------
+# sshd takes one port integer 0..65535; lists/ranges/out-of-range values are
+# "Invalid LocalPort" (exit 255). sysguard must fail closed the same way.
+
+@pytest.mark.parametrize("value", ["22,2222", "2200-2299", "abc", "-1", "65536", "22.5", "!22"])
+def test_invalid_localport_values_agree_with_reference(tmp_path, value):
+    body = f"Match LocalPort {value}\nPermitRootLogin yes\n"
+    config = _write(tmp_path, body)
+    if _sshd_t(config) == 0:
+        # Per-case probe: a build accepting the value skips only this leg.
+        pytest.skip(f"reference sshd accepts LocalPort {value!r} here")
+    findings = check_ssh_config(body)
+    assert any(f.severity == "unknown"
+               and f.detail.get("reason") == "invalid-match-condition"
+               for f in findings)

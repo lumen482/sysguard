@@ -471,6 +471,8 @@ def _is_invalid_match(value: str) -> bool:
             crit = attrib.partition("=")[0]
             if crit not in _MATCH_CRITERIA or attrib.endswith("="):
                 return True
+            if crit == "localport" and not _valid_localport(attrib.partition("=")[2]):
+                return True
             i += 1
             continue
         if attrib not in _MATCH_CRITERIA:  # unsupported attribute (#125)
@@ -479,9 +481,19 @@ def _is_invalid_match(value: str) -> bool:
             i += 1
         elif i + 1 >= len(tokens):
             return True
+        elif attrib == "localport" and not _valid_localport(tokens[i + 1]):
+            # sshd takes one port integer for LocalPort (#143); a list,
+            # range or out-of-range value is "Invalid LocalPort" (exit 255).
+            return True
         else:
             i += 2
     return False
+
+
+def _valid_localport(value: str) -> bool:
+    # Reference domain (OpenSSH 10.2 `sshd -t`): a single decimal port in
+    # 0..65535 — no sign, list, range, fraction or negation (#143).
+    return value.isascii() and value.isdigit() and int(value) <= 65535
 
 
 def _malformed_value(keyword: str, reason: str, scope: str,
