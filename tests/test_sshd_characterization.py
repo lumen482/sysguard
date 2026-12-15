@@ -289,3 +289,30 @@ def test_match_negation_still_agrees_with_reference(tmp_path):
         assert any(f.severity == "unknown"
                    and f.detail.get("reason") == "invalid-match-condition"
                    for f in findings), (body, findings)
+
+
+# --- LocalPort characterization (#134, merged via #141) ----------------------
+# sshd decides by the connection's local port: the same file is risky for
+# lport=2222 and safe otherwise. The connection spec must carry lport=.
+
+def test_localport_agrees_with_reference(tmp_path):
+    body = "Match LocalPort 2222\nPermitRootLogin yes\n"
+    config = _write(tmp_path, body)
+    if _sshd_t(config) != 0:
+        pytest.skip("reference sshd rejects the LocalPort fixture here")
+    for lport, expected in (("2222", "yes"), ("22", "prohibit-password")):
+        spec = f"{CONNECTION},lport={lport}"
+        assert _sshd_effective(config, spec)["permitrootlogin"] == expected
+    findings = check_ssh_config(body)
+    assert [(f.check, f.detail.get("scope")) for f in findings] == [
+        ("ssh.root_login", "Match LocalPort 2222")]
+
+
+def test_localport_negative_control(tmp_path):
+    """Wrong port expectation must NOT hold — the leg has teeth."""
+    body = "Match LocalPort 2222\nPermitRootLogin yes\n"
+    config = _write(tmp_path, body)
+    if _sshd_t(config) != 0:
+        pytest.skip("reference sshd rejects the LocalPort fixture here")
+    assert _sshd_effective(config, f"{CONNECTION},lport=2222")[
+        "permitrootlogin"] != "prohibit-password"
