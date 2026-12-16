@@ -469,41 +469,54 @@ def check_reader_ssh(reader) -> tuple[list[Finding], bool]:
     return check_ssh_config(reader.ssh_config()), True
 
 
-def _is_invalid_match(value: str) -> bool:
-    # Walk criterion/argument pairs the way sshd's match_cfg_line does.
-    # `all` is only valid as the sole criterion (#66); as an argument
-    # (`Match User all`, `Match User alice Host all`) it is a plain pattern
-    # (#108). Every other criterion needs an argument, else sshd refuses
-    # the line with "Missing Match criteria" (`Match User`, #109).
+def _invalid_match_reason(value: str) -> str | None:
+    """Why sshd refuses this Match line, or None when it is well-formed.
+
+    Walks criterion/argument pairs the way sshd's match_cfg_line does.
+    `all` is only valid as the sole criterion (#66); as an argument
+    (`Match User all`, `Match User alice Host all`) it is a plain pattern
+    (#108). Every other criterion needs an argument, else sshd refuses
+    the line with "Missing Match criteria" (`Match User`, #109). The
+    reason is returned so the finding message names the real cause
+    instead of always blaming `all` (#149).
+    """
     tokens = value.split()
     if not tokens:
-        return True
+        return "empty match condition"
     i = 0
     while i < len(tokens):
         attrib = tokens[i].lower()
         if attrib == "all":
-            return len(tokens) > 1
+            if len(tokens) > 1:
+                return '"all" cannot be combined with other Match attributes'
+            return None
         if "=" in attrib:  # `User=alice` form
             crit = attrib.partition("=")[0]
-            if crit not in _MATCH_CRITERIA or attrib.endswith("="):
-                return True
+            if crit not in _MATCH_CRITERIA:
+                return f"unsupported Match attribute {crit!r}"
+            if attrib.endswith("="):
+                return f"missing argument for Match attribute {crit!r}"
             if crit == "localport" and not _valid_localport(attrib.partition("=")[2]):
-                return True
+                return f"invalid LocalPort {attrib.partition('=')[2]!r} on Match line"
             i += 1
             continue
         if attrib not in _MATCH_CRITERIA:  # unsupported attribute (#125)
-            return True
+            return f"unsupported Match attribute {tokens[i]!r}"
         if attrib == "invalid-user":  # takes no argument
             i += 1
         elif i + 1 >= len(tokens):
-            return True
+            return f"missing argument for Match attribute {tokens[i]!r}"
         elif attrib == "localport" and not _valid_localport(tokens[i + 1]):
             # sshd takes one port integer for LocalPort (#143); a list,
             # range or out-of-range value is "Invalid LocalPort" (exit 255).
-            return True
+            return f"invalid LocalPort {tokens[i + 1]!r} on Match line"
         else:
             i += 2
-    return False
+    return None
+
+
+def _is_invalid_match(value: str) -> bool:
+    return _invalid_match_reason(value) is not None
 
 
 def _valid_localport(value: str) -> bool:
@@ -557,17 +570,19 @@ def _malformed_value(keyword: str, reason: str, scope: str,
     return Finding("ssh", "unknown", message, detail)
 
 
-def _invalid_match_condition(value: str, source: str | None) -> Finding:
-    # sshd refuses `all` with any other Match attribute, so the block under
-    # it was never audited as written: report it unknown, like a bare keyword.
+def _invalid_match_condition(value: str, source: str | None,
+                             reason: str | None = None) -> Finding:
+    # sshd refuses the line (e.g. `all` with any other Match attribute, an
+    # unsupported criterion, an out-of-domain LocalPort): the block under
+    # it was never audited as written, so report it unknown, like a bare
+    # keyword. The message names the real cause (#149).
     detail = {
         "scope": f"Match {value}",
         "reason": "invalid-match-condition",
     }
-    message = (
-        f'sshd Match condition "{value}" is invalid: '
-        '"all" cannot be combined with other Match attributes'
-    )
+    if reason is None:
+        reason = _invalid_match_reason(value) or "invalid condition"
+    message = f'sshd Match condition "{value}" is invalid: {reason}'
     if source:
         detail["path"] = source
         detail["source"] = source
