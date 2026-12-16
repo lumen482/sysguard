@@ -38,7 +38,9 @@ def evaluate_memory(meminfo: dict[str, int], warn_below: float = 20.0,
 def evaluate_load(loadavg: dict, cpu_count: int, warn_factor: float = 2.0,
                   critical_factor: float = 4.0, cpu_source: str = "host") -> Finding:
     one = loadavg.get("one")
-    if one is None or not cpu_count or cpu_count <= 0:
+    if (one is None or isinstance(cpu_count, bool) or not isinstance(cpu_count, int)
+            or cpu_count <= 0):
+        # bool is an int subclass but never a CPU count (#146).
         return Finding("load", "unknown", "load average or CPU count unavailable")
     for key in ("one", "five", "fifteen"):
         value = loadavg.get(key)
