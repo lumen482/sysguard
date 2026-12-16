@@ -337,3 +337,31 @@ def test_invalid_localport_values_agree_with_reference(tmp_path, value):
     assert any(f.severity == "unknown"
                and f.detail.get("reason") == "invalid-match-condition"
                for f in findings)
+
+
+# --- Unreachable Match repetitions (#138) ------------------------------------
+# Repeated criteria are ANDed by sshd: `Match User bob User alice` never
+# matches, so its directives are never applied.
+
+def test_contradictory_repetition_agrees_with_reference(tmp_path):
+    body = "Match User bob User alice\nPermitRootLogin yes\n"
+    config = _write(tmp_path, body)
+    if _sshd_t(config) != 0:
+        pytest.skip("reference sshd rejects the fixture here")
+    for user in ("bob", "alice"):
+        assert _sshd_effective(config, f"user={user},host=example.com,addr=10.0.0.1")[
+            "permitrootlogin"] != "yes"
+    findings = check_ssh_config(body)
+    assert any(f.severity == "unknown"
+               and f.detail.get("reason") == "unreachable-match"
+               for f in findings)
+    assert not any(f.check == "ssh.root_login" for f in findings)
+
+
+def test_reachable_repetition_agrees_with_reference(tmp_path):
+    body = "Match User bob User bob\nPermitRootLogin yes\n"
+    config = _write(tmp_path, body)
+    if _sshd_t(config) != 0:
+        pytest.skip("reference sshd rejects the fixture here")
+    assert _sshd_effective(config, "user=bob,host=example.com,addr=10.0.0.1")[
+        "permitrootlogin"] == "yes"

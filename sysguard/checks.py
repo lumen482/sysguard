@@ -1,6 +1,7 @@
 """Pure, side-effect-free health and security checks."""
 
 import math
+import re
 import stat
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -349,6 +350,17 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
                 scope = "Match (invalid)"
                 in_match_all = False
                 continue
+            if _is_unreachable_match(value):
+                # sshd ANDs repeated criteria: the block can never match,
+                # so its directives were never applied (#138).
+                invalid_match.append(Finding(
+                    "ssh", "unknown",
+                    f'sshd Match condition "{value}" can never match',
+                    {"scope": f"Match {value}", "reason": "unreachable-match"}
+                    | ({"source": source, "path": source} if source else {})))
+                scope = "Match (unreachable)"
+                in_match_all = False
+                continue
             in_match_all = value.strip().lower() == "all"
             scope = f"Match {value}"
             continue
@@ -414,8 +426,10 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
                 continue
         if in_match_all:
             match_all_overrides.add(key)
-        if rule:
+        if rule and scope != "Match (unreachable)":
             # sshd uses the first obtained value for each keyword in a scope.
+            # Directives under an unreachable Match were never applied
+            # (reported as unknown already, #138).
             effective.setdefault((key, scope), (value.lower(), rule, source))
     findings = []
     for (_key, scope), (value, rule, finding_source) in effective.items():
@@ -494,6 +508,34 @@ def _valid_localport(value: str) -> bool:
     # Reference domain (OpenSSH 10.2 `sshd -t`): a single decimal port in
     # 0..65535 — no sign, list, range, fraction or negation (#143).
     return value.isascii() and value.isdigit() and int(value) <= 65535
+
+
+_LITERAL_PATTERN = re.compile(r"^[A-Za-z0-9_.@:-]+$")
+
+
+def _is_unreachable_match(value: str) -> bool:
+    """True when repeated criteria make the block unreachable (#138).
+
+    sshd ANDs repeated criteria, so the same criterion listed twice with
+    two different values can never match. Narrow first step: only plain
+    literal values are decided; globs, negations, lists and addresses are
+    left alone (documented limit).
+    """
+    seen: dict[str, str] = {}
+    tokens = value.split()
+    i = 0
+    while i + 1 < len(tokens):
+        criterion = tokens[i].lower()
+        argument = tokens[i + 1]
+        i += 2
+        if criterion in ("all", "invalid-user") or criterion not in _MATCH_CRITERIA:
+            continue
+        if not _LITERAL_PATTERN.match(argument):
+            continue
+        previous = seen.setdefault(criterion, argument)
+        if previous != argument:
+            return True
+    return False
 
 
 def _malformed_value(keyword: str, reason: str, scope: str,
