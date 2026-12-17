@@ -24,6 +24,12 @@ def evaluate_memory(meminfo: dict[str, int], warn_below: float = 20.0,
     if (isinstance(total, bool) or isinstance(available, bool)
             or not total or total < 0 or available is None or available < 0 or available > total):
         return Finding("memory", "unknown", "MemTotal/MemAvailable missing or invalid")
+    # nan compares false against every threshold, so it would fall through to
+    # `ok` with "available memory: nan%", and inf would publish a rounded
+    # percentage that json cannot even encode. Neither is a real measurement:
+    # fail closed instead of inventing a verdict (#155).
+    if not math.isfinite(total) or not math.isfinite(available):
+        return Finding("memory", "unknown", "MemTotal/MemAvailable missing or invalid")
     percent = 100.0 * available / total
     if percent < critical_below:
         severity = "critical"
