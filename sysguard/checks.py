@@ -539,11 +539,11 @@ def _is_unreachable_match(value: str) -> bool:
     """True when repeated criteria make the block unreachable (#138).
 
     sshd ANDs repeated criteria, so the same criterion listed twice with
-    two different values can never match. Narrow first step: only plain
-    literal values are decided; globs, negations, lists and addresses are
-    left alone (documented limit).
+    two different values can never match. Plain literal values and
+    comma-separated lists of them are decided by set disjointness; globs,
+    negations and other pattern lists are left alone (documented limit).
     """
-    seen: dict[str, str] = {}
+    seen: dict[str, set[str]] = {}
     tokens = value.split()
     i = 0
     while i + 1 < len(tokens):
@@ -552,10 +552,11 @@ def _is_unreachable_match(value: str) -> bool:
         i += 2
         if criterion in ("all", "invalid-user") or criterion not in _MATCH_CRITERIA:
             continue
-        if not _LITERAL_PATTERN.match(argument):
+        alternatives = argument.split(",")
+        if not all(_LITERAL_PATTERN.match(alt) for alt in alternatives if alt):
             continue
-        previous = seen.setdefault(criterion, argument)
-        if previous != argument:
+        previous = seen.setdefault(criterion, set(alternatives))
+        if previous.isdisjoint(alternatives):
             return True
     return False
 
