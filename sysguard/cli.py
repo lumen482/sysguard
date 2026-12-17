@@ -9,7 +9,11 @@ from .checks import (Finding, check_reader_ssh, check_world_writable,
 from .host import (MAX_INCLUDE_BYTES, MAX_INCLUDE_CANDIDATES, MAX_INCLUDE_FILES,
                    HostReader, SystemdUnavailable)
 from .proc import parse_loadavg, parse_meminfo
-from .report import Report
+from .report import SCHEMA_VERSION, Report
+
+# Single source of truth is pyproject.toml; tests/test_version_flag.py pins
+# that this constant matches it, so the two cannot drift silently (#156).
+VERSION = "0.1.0"
 
 _ALL_CHECKS = ("memory", "load", "disk", "ssh", "systemd", "perms")
 _DEFAULT_CHECKS = ("memory", "load", "disk", "ssh")
@@ -60,6 +64,9 @@ def _perms_paths(values) -> tuple[str, ...]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sysguard", description="Read-only Linux health and security checks")
+    parser.add_argument("--version", action="version",
+                        version=f"sysguard {VERSION} (json schema {SCHEMA_VERSION})",
+                        help="print the package version and JSON schema version and exit")
     parser.add_argument("--format", choices=("text", "json"), default=DEFAULT_FORMAT,
                         help=f"output format (default {DEFAULT_FORMAT})")
     parser.add_argument("--fail-on", choices=tuple(_FAIL_SEVERITIES), default=DEFAULT_FAIL_ON,

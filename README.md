@@ -37,6 +37,7 @@ It performs one `lstat` per configured path, with no descent, no symlink followi
 
 | Flag | Meaning |
 |---|---|
+| `--version` | Print the package version and the JSON schema version, then exit `0` without running any check. |
 | `--format text` / `--format json` | Human-readable output or a machine-readable report. |
 | `--fail-on none` / `unknown` / `warning` / `critical` | Minimum severity that produces exit code `1`. `unknown` also fails on a finding that could not be audited. |
 | `--disk-path PATH` | Filesystem to measure (default `/`). |
