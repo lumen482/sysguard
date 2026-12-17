@@ -4,6 +4,7 @@ import errno
 import glob
 import math
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -53,6 +54,13 @@ def run_systemctl_failed(runner: Callable[[list[str]], Any] | None = None) -> li
     if result.returncode != 0 and not result.stdout:
         raise SystemdUnavailable((result.stderr or "systemctl failed").strip())
     return parse_failed_units(result.stdout)
+
+
+def _strip_comment(text: str) -> str:
+    """Cut a comment the way sshd does: only a `#` at the start of the text
+    or after whitespace begins one, so `yes#c` stays part of the value (#151)."""
+    match = re.search(r"(?:^|\s)#", text)
+    return text[:match.start()] if match else text
 
 
 class HostReader:
@@ -207,7 +215,7 @@ class HostReader:
         elif head.lower() != "include":
             return None
         tokens: list[str] = []
-        for token in rest.split("#", 1)[0].split():
+        for token in _strip_comment(rest).split():
             if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
                 token = token[1:-1]
             if token:

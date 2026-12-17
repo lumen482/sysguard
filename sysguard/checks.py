@@ -273,6 +273,13 @@ def config_inputs(segments) -> tuple[str, list[tuple[int, str]],
     return "\n".join(lines), sources, errors
 
 
+def _strip_comment(text: str) -> str:
+    """Cut a comment the way sshd does: only a `#` at the start of the text
+    or after whitespace begins one, so `yes#c` stays part of the value (#151)."""
+    match = re.search(r"(?:^|\s)#", text)
+    return text[:match.start()] if match else text
+
+
 def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Finding]:
     """Flag effective risky sshd_config values using sshd's first-assignment-wins rule.
 
@@ -308,7 +315,7 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
             # sshd accepts KEY=value with no whitespace (#105); split it here
             # so the attached form is not mistaken for a bare keyword.
             head, _, tail = parts[0].partition("=")
-            if tail.split("#", 1)[0].strip():
+            if _strip_comment(tail).strip():
                 parts = [head, tail]
         if len(parts) != 2:
             # sshd refuses a keyword with no argument, whatever the keyword:
@@ -323,7 +330,7 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
             else:
                 no_argument.append(_no_argument(parts[0].partition("=")[0], scope, source))
             continue
-        key, value = parts[0], parts[1].split("#", 1)[0].strip()
+        key, value = parts[0], _strip_comment(parts[1]).strip()
         if "=" in key:
             head, _, tail = key.partition("=")
             # `Match=User alice`: the criterion value continues in `parts[1]`
@@ -334,7 +341,7 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
             elif head.lower() == "match":
                 value = value
             elif tail:
-                value = tail.split("#", 1)[0].strip()
+                value = _strip_comment(tail).strip()
             # else: `KEY= value` — the value lives in parts[1] (#136).
             key = head
         key = key.lower()
@@ -595,7 +602,7 @@ def _no_argument(keyword: str, scope: str, source: str | None) -> Finding:
     detail = {
         "scope": scope,
         "reason": "no-argument",
-        "keyword": keyword.split("#", 1)[0].partition("=")[0].lower(),
+        "keyword": _strip_comment(keyword).partition("=")[0].lower(),
     }
     message = f'sshd directive "{keyword}" has no argument'
     if source:
