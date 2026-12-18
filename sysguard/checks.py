@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from os import stat_result
 from pathlib import Path
+from typing import TypeGuard
 
 
 @dataclass(frozen=True)
@@ -17,18 +18,21 @@ class Finding:
     detail: dict = field(default_factory=dict)
 
 
+def _is_number(value: object) -> TypeGuard[int | float]:
+    """A finite, non-bool number: the only thing a measurement may be."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def evaluate_memory(meminfo: dict[str, int], warn_below: float = 20.0,
                     critical_below: float = 10.0) -> Finding:
     total = meminfo.get("MemTotal")
     available = meminfo.get("MemAvailable")
-    if (isinstance(total, bool) or isinstance(available, bool)
-            or not total or total < 0 or available is None or available < 0 or available > total):
-        return Finding("memory", "unknown", "MemTotal/MemAvailable missing or invalid")
-    # nan compares false against every threshold, so it would fall through to
-    # `ok` with "available memory: nan%", and inf would publish a rounded
-    # percentage that json cannot even encode. Neither is a real measurement:
-    # fail closed instead of inventing a verdict (#155).
-    if not math.isfinite(total) or not math.isfinite(available):
+    # One guard for every unusable value: missing, bool, wrong type, negative,
+    # non-finite (#155) or available > total. nan would compare false against
+    # every threshold and fall through to `ok`, and a str would raise a
+    # TypeError out of the check (#157), so both fail closed here.
+    if (not _is_number(total) or not _is_number(available)
+            or total <= 0 or available < 0 or available > total):
         return Finding("memory", "unknown", "MemTotal/MemAvailable missing or invalid")
     percent = 100.0 * available / total
     if percent < critical_below:
