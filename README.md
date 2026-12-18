@@ -36,6 +36,14 @@ It performs one `lstat` per configured path, with no descent, no symlink followi
 
 `--fail-on` accepts `none`, `unknown`, `warning`, or `critical`. Exit code is `1` only when a finding meets the chosen threshold, so sysguard is safe to use in CI. `unknown` is the strict mode for CI: a check that could not be audited (an unreadable `sshd_config`, an unusable disk total) also exits `1`, so a host cannot pass with a green job when nothing was measured. Use `--quiet --fail-on unknown --format json` to keep the JSON report and the exit code without the text output. `--quiet` suppresses output while keeping the exit code. The [JSON contract](docs/json-schema.md) documents `schema_version`, fields, severities, and exit codes.
 
+A suggested CI gate that runs the full opt-in surface and fails on anything not audited:
+
+```sh
+python3 -m sysguard --with-systemd --with-perms --format sarif --fail-on unknown > sysguard.sarif
+```
+
+`--with-*` adds the opt-in checks to the default set (`--only` replaces it instead), and `--format sarif` feeds GitHub code scanning directly ([#160](https://github.com/lumen482/sysguard/issues/160)).
+
 | Flag | Meaning |
 |---|---|
 | `--version` | Print the package version and the JSON schema version, then exit `0` without running any check. |
