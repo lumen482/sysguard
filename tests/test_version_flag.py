@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from sysguard.cli import build_parser
-from sysguard.cli import VERSION
+from sysguard import VERSION
 from sysguard.report import SCHEMA_VERSION
 
 REPO_ROOT = Path(__file__).resolve().parent.parent

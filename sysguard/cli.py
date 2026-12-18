@@ -4,16 +4,13 @@ import argparse
 import json
 import math
 
+from . import VERSION
 from .checks import (Finding, check_masked_wanted, check_reader_ssh, check_world_writable,
                      evaluate_disk, evaluate_load, evaluate_memory)
 from .host import (MAX_INCLUDE_BYTES, MAX_INCLUDE_CANDIDATES, MAX_INCLUDE_FILES,
                    HostReader, SystemdUnavailable)
 from .proc import parse_loadavg, parse_meminfo
 from .report import SCHEMA_VERSION, Report
-
-# Single source of truth is pyproject.toml; tests/test_version_flag.py pins
-# that this constant matches it, so the two cannot drift silently (#156).
-VERSION = "0.1.0"
 
 _ALL_CHECKS = ("memory", "load", "disk", "ssh", "systemd", "perms")
 _DEFAULT_CHECKS = ("memory", "load", "disk", "ssh")
@@ -67,8 +64,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version",
                         version=f"sysguard {VERSION} (json schema {SCHEMA_VERSION})",
                         help="print the package version and JSON schema version and exit")
-    parser.add_argument("--format", choices=("text", "json"), default=DEFAULT_FORMAT,
-                        help=f"output format (default {DEFAULT_FORMAT})")
+    parser.add_argument("--format", choices=("text", "json", "sarif"), default=DEFAULT_FORMAT,
+                        help=f"output format (default {DEFAULT_FORMAT}); "
+                             "sarif is for code scanning and CI dashboards")
     parser.add_argument("--fail-on", choices=tuple(_FAIL_SEVERITIES), default=DEFAULT_FAIL_ON,
                         help="minimum severity that exits 1; unknown also fails on a finding "
                              f"that could not be audited (default {DEFAULT_FAIL_ON})")
@@ -260,6 +258,8 @@ def run(argv=None, reader=None) -> int:
     if not args.quiet:
         if args.format == "json":
             print(json.dumps(report.to_dict(), indent=2))
+        elif args.format == "sarif":
+            print(json.dumps(report.to_sarif(), indent=2))
         else:
             for finding in report.findings:
                 print(f"[{finding.severity:>8}] {finding.check}: {finding.message}")

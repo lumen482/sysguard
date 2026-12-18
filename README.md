@@ -39,7 +39,7 @@ It performs one `lstat` per configured path, with no descent, no symlink followi
 | Flag | Meaning |
 |---|---|
 | `--version` | Print the package version and the JSON schema version, then exit `0` without running any check. |
-| `--format text` / `--format json` | Human-readable output or a machine-readable report. |
+| `--format text` / `--format json` / `--format sarif` | Human-readable output, a machine-readable report, or a SARIF 2.1.0 log for GitHub code scanning and CI dashboards. `sarif` maps `critical` to `error`, `warning` and `unknown` to `warning`, and `ok` to `note`; `--fail-on` keeps its meaning in all three. |
 | `--fail-on none` / `unknown` / `warning` / `critical` | Minimum severity that produces exit code `1`. `unknown` also fails on a finding that could not be audited. |
 | `--disk-path PATH` | Filesystem to measure (default `/`). |
 | `--only CHECKS` | Comma-separated subset of `memory,load,disk,ssh,systemd,perms`; replaces the default set, so `--only systemd`/`perms` runs them without `--with-*`. |
