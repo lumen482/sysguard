@@ -31,11 +31,17 @@ def parse_loadavg(text: str) -> dict[str, float | int]:
     try:
         runnable, total = (int(p) for p in parts[3].split("/"))
         windows = [float(p) for p in parts[:3]]
+        last_pid = int(parts[4])
         if any(not math.isfinite(w) or w < 0 for w in windows):
+            return {}
+        # The kernel never reports a negative count, a zero denominator,
+        # more runnable than total, or a negative pid (#158): reject the line
+        # so the load check degrades to unknown instead of publishing it.
+        if runnable < 0 or total <= 0 or runnable > total or last_pid < 0:
             return {}
         return {
             "one": windows[0], "five": windows[1], "fifteen": windows[2],
-            "runnable": runnable, "total": total, "last_pid": int(parts[4]),
+            "runnable": runnable, "total": total, "last_pid": last_pid,
         }
     except (ValueError, TypeError):
         return {}
