@@ -20,8 +20,19 @@ class Finding:
 
 
 def _is_number(value: object) -> TypeGuard[int | float]:
-    """A finite, non-bool number: the only thing a measurement may be."""
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    """A finite, non-bool number: the only thing a measurement may be.
+
+    `math.isfinite` converts to float, so it raises OverflowError on an
+    integer with a huge exponent (`10**1000`). An int that cannot be a real
+    measurement is rejected by its bit length instead of being converted
+    (#173), and the check never raises.
+    """
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        # 1 << 1024 already exceeds any float range; real counts are tiny.
+        return value.bit_length() <= 1024
+    return isinstance(value, float) and math.isfinite(value)
 
 
 def evaluate_memory(meminfo: dict[str, int], warn_below: float = 20.0,
@@ -55,8 +66,7 @@ def evaluate_load(loadavg: dict, cpu_count: int, warn_factor: float = 2.0,
         return Finding("load", "unknown", "load average or CPU count unavailable")
     for key in ("one", "five", "fifteen"):
         value = loadavg.get(key)
-        if value is not None and (not isinstance(value, (int, float))
-                                  or not math.isfinite(value) or value < 0):
+        if value is not None and (not _is_number(value) or value < 0):
             return Finding("load", "unknown", f"invalid load average: {key}={value}")
     ratio = one / cpu_count
     if ratio >= critical_factor:
@@ -655,8 +665,8 @@ def evaluate_disk(used_percent: float | None, warn_at: float = 85.0, critical_at
         if path is not None:
             detail["path"] = path
         return Finding("disk", "unknown", "disk usage could not be computed", detail)
-    if (isinstance(used_percent, bool) or not isinstance(used_percent, (int, float))
-            or not math.isfinite(used_percent) or not 0.0 <= used_percent <= 100.0):
+    if (not _is_number(used_percent)
+            or not 0.0 <= used_percent <= 100.0):
         # A real filesystem cannot exceed 100% or go negative; publishing either
         # as critical/ok would be a fabricated measurement (#110).
         return Finding("disk", "unknown",
