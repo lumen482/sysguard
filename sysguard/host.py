@@ -352,6 +352,15 @@ class HostReader:
     def failed_units(self, runner=None) -> list[dict[str, str]]:
         return run_systemctl_failed(runner)
 
+    def unit_dirs(self) -> list[Path]:
+        """Directories where systemd looks for unit files, most specific first.
+
+        One level each: `check_masked_wanted` only reads `*.wants/` inside
+        them, so this stays bounded and read-only (#159).
+        """
+        return [Path("/etc/systemd/system"), Path("/run/systemd/system"),
+                Path("/usr/lib/systemd/system"), Path("/lib/systemd/system")]
+
     def cpu_count(self) -> int:
         return os.cpu_count() or 1
 

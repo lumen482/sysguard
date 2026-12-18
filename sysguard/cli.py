@@ -4,7 +4,7 @@ import argparse
 import json
 import math
 
-from .checks import (Finding, check_reader_ssh, check_world_writable,
+from .checks import (Finding, check_masked_wanted, check_reader_ssh, check_world_writable,
                      evaluate_disk, evaluate_load, evaluate_memory)
 from .host import (MAX_INCLUDE_BYTES, MAX_INCLUDE_CANDIDATES, MAX_INCLUDE_FILES,
                    HostReader, SystemdUnavailable)
@@ -243,6 +243,12 @@ def run(argv=None, reader=None) -> int:
                         "systemd.failed", "warning",
                         f"{unit['unit']}: {unit['description']}", detail,
                     ))
+                # A masked unit that is still wanted can never start and never
+                # shows up in --failed, so it is reported next to the failed
+                # units. The reader owns the paths; no directory is assumed.
+                unit_dirs = getattr(reader, "unit_dirs", None)
+                if callable(unit_dirs):
+                    findings.extend(check_masked_wanted(unit_dirs()))
     if "perms" in selected:
         lstat = getattr(reader, "lstat", None) if reader is not None else None
         if not callable(lstat):

@@ -1,6 +1,7 @@
 """Pure, side-effect-free health and security checks."""
 
 import math
+import os
 import re
 import stat
 from collections.abc import Callable, Iterable
@@ -676,3 +677,40 @@ def evaluate_disk(used_percent: float | None, warn_at: float = 85.0, critical_at
     if available_bytes is not None:
         detail["available_bytes"] = available_bytes
     return Finding("disk", severity, f"disk usage: {used_percent:.1f}%", detail)
+
+
+def check_masked_wanted(unit_dirs: Iterable[str | Path]) -> list[Finding]:
+    """Report masked units that a ``*.wants/`` symlink still asks to start (#159).
+
+    A masked unit loads no unit file, so ``systemctl --failed`` never lists it,
+    yet the wants symlink makes systemd try it on every boot and it can never
+    start. One level per directory, no recursion and no subprocess: a directory
+    entry is wanted when ``<target>.wants/<unit>`` exists and ``<unit>`` in the
+    same unit directory is a symlink to ``/dev/null`` (the mask form).
+    """
+    findings: list[Finding] = []
+    for raw in unit_dirs:
+        unit_dir = Path(raw)
+        try:
+            entries = sorted(unit_dir.iterdir())
+        except OSError:
+            continue
+        for wants in entries:
+            if not wants.name.endswith(".wants") or not wants.is_dir():
+                continue
+            try:
+                wanted = sorted(wants.iterdir())
+            except OSError:
+                continue
+            for link in wanted:
+                unit_file = unit_dir / link.name
+                try:
+                    if not unit_file.is_symlink() or os.readlink(unit_file) != "/dev/null":
+                        continue
+                except OSError:
+                    continue
+                findings.append(Finding(
+                    "systemd.masked_wanted", "warning",
+                    f"unit {link.name} is masked but still wanted by {wants.name}",
+                    {"unit": link.name, "path": str(link)}))
+    return sorted(findings, key=lambda f: (f.detail.get("unit", ""), f.detail.get("path", "")))
