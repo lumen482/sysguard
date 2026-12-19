@@ -202,6 +202,11 @@ _INSECURE_SSH = {
                "KbdInteractiveAuthentication can allow PAM/password logins"),
     "permitemptypasswords": ("ssh.empty_passwords", "yes",
                              "PermitEmptyPasswords allows empty-password logins"),
+    # StrictModes yes is the default; `no` stops sshd from checking the
+    # ownership/permissions of ~/.ssh, authorized_keys and the home dir,
+    # so another account that can write there can add a key (#180).
+    "strictmodes": ("ssh.strict_modes", "no",
+                    "StrictModes no disables ownership checks on key files"),
 }
 
 # Accepted values per modelled keyword, from the reference `sshd -t` on
@@ -215,6 +220,7 @@ _VALUE_DOMAINS = {
     "x11forwarding": {"yes", "no"},
     _KBD_KEY: {"yes", "no"},
     "permitemptypasswords": {"yes", "no"},
+    "strictmodes": {"yes", "no"},
 }
 
 # Keywords this tool models. A line that names one of them and gives no
