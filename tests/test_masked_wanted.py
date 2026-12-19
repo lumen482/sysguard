@@ -96,3 +96,43 @@ def test_cli_reports_it_under_with_systemd_only(tmp_path, capsys):
     findings = json.loads(capsys.readouterr().out)["findings"]
     masked = [f for f in findings if f["check"] == "systemd.masked_wanted"]
     assert [f["detail"]["unit"] for f in masked] == ["fwupd.service"]
+
+
+def test_a_wants_entry_for_a_missing_unit_is_reported_as_orphan(tmp_path):
+    unit_dir = tmp_path / "system"
+    _want(unit_dir / "multi-user.target.wants", "ghost.service")
+
+    findings = check_masked_wanted([unit_dir])
+
+    assert [f.check for f in findings] == ["systemd.orphan_wanted"]
+    assert findings[0].severity == "warning"
+    assert findings[0].detail["unit"] == "ghost.service"
+    assert findings[0].detail["path"].endswith("multi-user.target.wants/ghost.service")
+
+
+def test_a_unit_found_in_a_lower_priority_dir_is_not_orphan(tmp_path):
+    # systemd searches every unit directory, so /usr/lib having it is enough.
+    etc_dir = tmp_path / "etc-system"
+    usr_dir = tmp_path / "usr-lib-system"
+    _want(etc_dir / "multi-user.target.wants", "sshd.service")
+    usr_dir.mkdir(parents=True)
+    (usr_dir / "sshd.service").write_text("[Unit]\n")
+
+    assert check_masked_wanted([etc_dir, usr_dir]) == []
+
+
+def test_masked_and_wanted_is_not_also_reported_as_orphan(tmp_path):
+    unit_dir = tmp_path / "system"
+    _mask(unit_dir / "fwupd.service")
+    _want(unit_dir / "multi-user.target.wants", "fwupd.service")
+
+    assert [f.check for f in check_masked_wanted([unit_dir])] == ["systemd.masked_wanted"]
+
+
+def test_a_wanted_templated_unit_is_not_orphan(tmp_path):
+    # getty@tty1.service is provided by the getty@.service template.
+    unit_dir = tmp_path / "system"
+    _want(unit_dir / "getty.target.wants", "getty@tty1.service")
+    (unit_dir / "getty@.service").write_text("[Unit]\n")
+
+    assert check_masked_wanted([unit_dir]) == []
