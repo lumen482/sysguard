@@ -38,6 +38,9 @@ def test_a_masked_and_wanted_unit_is_reported(tmp_path):
 def test_a_masked_unit_nobody_wants_is_silent(tmp_path):
     unit_dir = tmp_path / "system"
     _mask(unit_dir / "sudo.service")
+    # A wanted unit that really exists: the point is that it is not masked.
+    # (Leaving its unit file out would now be an orphan, correctly reported.)
+    (unit_dir / "sshd.service").write_text("[Unit]\n")
     _want(unit_dir / "multi-user.target.wants", "sshd.service")
 
     assert check_masked_wanted([unit_dir]) == []
