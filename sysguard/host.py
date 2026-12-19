@@ -63,16 +63,48 @@ def _strip_comment(text: str) -> str:
     return text[:match.start()] if match else text
 
 
+def mount_for(path: str, mountinfo: str) -> tuple[str, str] | None:
+    """(mount point, filesystem type) for `path`, or None when no mount matches.
+
+    `/proc/self/mountinfo` fields are `mount point` (5th) and, after the `-`
+    separator, `filesystem type`. The kernel picks the longest mount point that
+    prefixes the path, compared as path components so `/tmpfoo` is not inside
+    `/tmp`. Octal escapes (`\\040` for a space, ...) are decoded.
+    """
+    target = os.path.abspath(path)
+    best: tuple[str, str] | None = None
+    for line in mountinfo.splitlines():
+        fields = line.split()
+        if len(fields) < 5 or "-" not in fields:
+            continue
+        separator = fields.index("-")
+        if separator + 1 >= len(fields):
+            continue
+        mount_point = _decode_mount_field(fields[4])
+        filesystem = fields[separator + 1]
+        if target == mount_point or target.startswith(mount_point.rstrip("/") + "/"):
+            if best is None or len(mount_point) > len(best[0]):
+                best = (mount_point, filesystem)
+    return best
+
+
+def _decode_mount_field(value: str) -> str:
+    """Decode the octal escapes mountinfo uses (\\040 is a space)."""
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), value)
+
+
 class HostReader:
     def __init__(self, meminfo_path="/proc/meminfo", loadavg_path="/proc/loadavg",
                  ssh_path="/etc/ssh/sshd_config", cgroup_v2_path="/sys/fs/cgroup/cpu.max",
                  cgroup_v1_dir="/sys/fs/cgroup/cpu", *, max_include_candidates=None,
-                 max_include_files=None, max_include_bytes=None):
+                 max_include_files=None, max_include_bytes=None,
+                 mountinfo_path="/proc/self/mountinfo"):
         self.meminfo_path = Path(meminfo_path)
         self.loadavg_path = Path(loadavg_path)
         self.ssh_path = Path(ssh_path)
         self.cgroup_v2_path = Path(cgroup_v2_path)
         self.cgroup_v1_dir = Path(cgroup_v1_dir)
+        self.mountinfo_path = Path(mountinfo_path)
         self._max_include_candidates = (self._MAX_INCLUDE_CANDIDATES
                                         if max_include_candidates is None else max_include_candidates)
         self._max_include_files = (self._MAX_INCLUDE_FILES
@@ -406,3 +438,24 @@ class HostReader:
     def lstat(self, path: str) -> os.stat_result:
         """Read one path's metadata without following symlinks (#15)."""
         return os.lstat(path)
+
+    def disk_identity(self, path: str) -> dict:
+        """Which filesystem `path` is really on: device, mount point, type.
+
+        A path can sit on a tmpfs or an overlay while a reader expects the root
+        filesystem, and the percentage alone does not say so (#186). Every key
+        is best effort: an unreadable mountinfo leaves just the device.
+        """
+        detail: dict = {}
+        try:
+            detail["device"] = os.stat(path).st_dev
+        except OSError:
+            return detail
+        try:
+            text = self._read(self.mountinfo_path)
+        except OSError:
+            return detail
+        found = mount_for(path, text)
+        if found is not None:
+            detail["mount_point"], detail["filesystem"] = found
+        return detail
