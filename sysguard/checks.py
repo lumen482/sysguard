@@ -4,6 +4,7 @@ import math
 import os
 import re
 import stat
+import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from os import stat_result
@@ -19,19 +20,29 @@ class Finding:
     detail: dict = field(default_factory=dict)
 
 
+def _safe_ratio(part: int | float, whole: int | float) -> float | None:
+    """`part / whole` as a float, or None when the result cannot be represented.
+
+    An int/int division produces a float in range even when the operands are
+    far beyond float range (`10**1000 / 10**1000` is 1.0), so the operands are
+    never converted individually (#173). None means the ratio overflowed.
+    """
+    try:
+        return part / whole
+    except (OverflowError, ZeroDivisionError):
+        return None
+
+
 def _is_number(value: object) -> TypeGuard[int | float]:
     """A finite, non-bool number: the only thing a measurement may be.
 
-    `math.isfinite` converts to float, so it raises OverflowError on an
-    integer with a huge exponent (`10**1000`). An int that cannot be a real
-    measurement is rejected by its bit length instead of being converted
-    (#173), and the check never raises.
+    A float must be finite. An int is accepted here and range-checked where it
+    is used, because a huge int can still have a representable ratio.
     """
     if isinstance(value, bool):
         return False
     if isinstance(value, int):
-        # 1 << 1024 already exceeds any float range; real counts are tiny.
-        return value.bit_length() <= 1024
+        return True
     return isinstance(value, float) and math.isfinite(value)
 
 
@@ -46,7 +57,12 @@ def evaluate_memory(meminfo: dict[str, int], warn_below: float = 20.0,
     if (not _is_number(total) or not _is_number(available)
             or total <= 0 or available < 0 or available > total):
         return Finding("memory", "unknown", "MemTotal/MemAvailable missing or invalid")
-    percent = 100.0 * available / total
+    ratio = _safe_ratio(available, total)
+    if ratio is None:
+        return Finding("memory", "unknown", "MemTotal/MemAvailable ratio is not representable")
+    # Divide first: an int/int division is in range even when the operands are
+    # beyond float range, while `100.0 * available` overflows (#173).
+    percent = ratio * 100.0
     if percent < critical_below:
         severity = "critical"
     elif percent < warn_below:
@@ -68,7 +84,9 @@ def evaluate_load(loadavg: dict, cpu_count: int, warn_factor: float = 2.0,
         value = loadavg.get(key)
         if value is not None and (not _is_number(value) or value < 0):
             return Finding("load", "unknown", f"invalid load average: {key}={value}")
-    ratio = one / cpu_count
+    ratio = _safe_ratio(one, cpu_count)
+    if ratio is None:
+        return Finding("load", "unknown", "load average is not representable per CPU")
     if ratio >= critical_factor:
         severity = "critical"
     elif ratio >= warn_factor:
