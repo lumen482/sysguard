@@ -213,6 +213,11 @@ _INSECURE_SSH = {
     # authorized_keys environment= entries into the session (#181).
     "permituserenvironment": ("ssh.user_environment", "yes",
                               "PermitUserEnvironment yes lets a user set the session environment"),
+    # Default is `no`. `yes` binds forwarded ports on every interface and
+    # `clientspecified` lets the client choose, so an internal service can be
+    # exposed through this host (#184).
+    "gatewayports": ("ssh.gateway_ports", frozenset({"yes", "clientspecified"}),
+                     "GatewayPorts exposes forwarded ports beyond loopback"),
 }
 
 # Accepted values per modelled keyword, from the reference `sshd -t` on
@@ -227,6 +232,7 @@ _VALUE_DOMAINS = {
     _KBD_KEY: {"yes", "no"},
     "permitemptypasswords": {"yes", "no"},
     "strictmodes": {"yes", "no"},
+    "gatewayports": {"yes", "no", "clientspecified"},
 }
 
 # Keywords this tool models. A line that names one of them and gives no
@@ -504,7 +510,8 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
     for (_key, scope), (value, rule, finding_source) in effective.items():
         if scope == "global" and _key in match_all_overrides:
             continue
-        if value != rule[1]:
+        risky = rule[1]
+        if value not in ({risky} if isinstance(risky, str) else risky):
             continue
         detail = {"scope": scope}
         if finding_source:
