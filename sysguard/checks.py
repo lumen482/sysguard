@@ -105,16 +105,25 @@ def check_world_writable(paths: Iterable[str | Path],
             findings.append(Finding("perms", "unknown", f"cannot stat {path}: {reason}",
                                     {**detail, "reason": reason}))
             continue
-        mode = stat.S_IMODE(info.st_mode)
+        raw_mode = info.st_mode
+        if (not isinstance(raw_mode, int) or isinstance(raw_mode, bool)
+                or raw_mode < 0 or raw_mode > 0o170777):
+            # An injected reader can hand back anything; the stat helpers do
+            # bit operations that raise OverflowError on an absurd mode, so
+            # fail closed with a reason instead (#175).
+            findings.append(Finding("perms", "unknown", f"{path}: invalid st_mode {raw_mode!r}",
+                                    {**detail, "reason": "invalid-mode"}))
+            continue
+        mode = stat.S_IMODE(raw_mode)
         detail["mode"] = format(mode, "04o")
-        if stat.S_ISLNK(info.st_mode):
+        if stat.S_ISLNK(raw_mode):
             # The operator asked us to audit this path; an un-followable
             # symlink is not an all-clear (#86). lstat never reads the target.
             findings.append(Finding("perms", "unknown",
                                     f"{path}: symlink cannot be audited",
                                     {**detail, "reason": "symlink"}))
             continue
-        if not stat.S_ISDIR(info.st_mode):  # non-directories are skipped
+        if not stat.S_ISDIR(raw_mode):  # non-directories are skipped
             continue
         sticky = bool(mode & stat.S_ISVTX)
         world_writable = bool(mode & stat.S_IWOTH and not sticky)
