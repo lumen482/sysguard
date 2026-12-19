@@ -207,6 +207,12 @@ _INSECURE_SSH = {
     # so another account that can write there can add a key (#180).
     "strictmodes": ("ssh.strict_modes", "no",
                     "StrictModes no disables ownership checks on key files"),
+    # Unlike the others, sshd accepts any value here (measured: banana, 1,
+    # true, YES) and keeps it literally, so it is not in _VALUE_DOMAINS.
+    # Only `yes` is risky: it exports ~/.ssh/environment and the
+    # authorized_keys environment= entries into the session (#181).
+    "permituserenvironment": ("ssh.user_environment", "yes",
+                              "PermitUserEnvironment yes lets a user set the session environment"),
 }
 
 # Accepted values per modelled keyword, from the reference `sshd -t` on
