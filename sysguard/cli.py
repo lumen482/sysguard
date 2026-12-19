@@ -202,6 +202,14 @@ def run(argv=None, reader=None) -> int:
         except OSError as exc:
             disk_finding = Finding("disk", "unknown", f"disk usage unavailable: {exc}",
                                    {"path": args.disk_path})
+        identity = getattr(reader, "disk_identity", None)
+        if callable(identity) and disk_finding.detail:
+            # Additive context: which filesystem was really measured (#186).
+            # A path can be a tmpfs while the reader expects /.
+            try:
+                disk_finding.detail.update(identity(args.disk_path))
+            except OSError:
+                pass
         findings.append(disk_finding)
     if "ssh" in selected:
         # The reader supplies provenance and Include failures out of band, so
