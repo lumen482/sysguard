@@ -1,9 +1,12 @@
 import json
+import stat
+import subprocess
+from types import SimpleNamespace
 
 import pytest
 
 from sysguard.cli import run
-from sysguard.host import SystemdUnavailable, parse_failed_units
+from sysguard.host import SystemdUnavailable, parse_failed_units, run_systemctl_failed
 
 
 class Reader:
@@ -107,3 +110,28 @@ def test_a_systemctl_timeout_degrades_to_unknown_with_a_full_document(capsys):
     systemd = next(f for f in document["findings"] if f["check"] == "systemd")
     assert systemd["severity"] == "unknown"
     assert "timed out" in systemd["message"]
+
+
+@pytest.mark.parametrize("fail_on, expected_code", [("unknown", 1), ("none", 0)])
+def test_systemctl_timeout_preserves_json_report(capsys, fail_on, expected_code):
+    def timeout(cmd):
+        raise subprocess.TimeoutExpired(cmd, 5)
+
+    class TimeoutReader(Reader):
+        def failed_units(self):
+            return run_systemctl_failed(timeout)
+
+        def lstat(self, path):
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0, st_gid=0)
+
+    code = run(["--format", "json", "--only", "memory,systemd,perms",
+                "--perms-paths", "/srv", "--fail-on", fail_on], reader=TimeoutReader())
+    report = json.loads(capsys.readouterr().out)
+    findings = {f["check"]: f for f in report["findings"]}
+    assert findings["memory"]["severity"] == "ok"
+    assert findings["systemd"]["severity"] == "unknown"
+    assert "timed out" in findings["systemd"]["message"]
+    assert findings["perms"]["severity"] == "ok"
+    assert report["summary"]["worst"] == "unknown"
+    assert report["summary"]["counts"]["unknown"] == 1
+    assert code == expected_code
