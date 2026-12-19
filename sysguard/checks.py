@@ -716,6 +716,29 @@ def evaluate_disk(used_percent: float | None, warn_at: float = 85.0, critical_at
     return Finding("disk", severity, f"disk usage: {used_percent:.1f}%", detail)
 
 
+def _unit_exists(name: str, dirs: list[Path]) -> bool:
+    """Whether systemd can load `name` from any unit directory.
+
+    A wants symlink for a templated unit (`getty@tty1.service`) points at the
+    template (`getty@.service`), and systemd also searches subdirectories, so
+    the plain path check alone would call a live unit orphaned (#178).
+    """
+    candidates = [name]
+    if "@" in name:
+        base, _, rest = name.partition("@")
+        candidates.append(f"{base}@.{rest.split('.', 1)[-1]}")
+    for directory in dirs:
+        for candidate in candidates:
+            if (directory / candidate).exists():
+                return True
+        try:
+            if any(child.is_dir() and (child / name).exists() for child in directory.iterdir()):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def check_masked_wanted(unit_dirs: Iterable[str | Path]) -> list[Finding]:
     """Report masked units that a ``*.wants/`` symlink still asks to start (#159).
 
@@ -724,10 +747,14 @@ def check_masked_wanted(unit_dirs: Iterable[str | Path]) -> list[Finding]:
     start. One level per directory, no recursion and no subprocess: a directory
     entry is wanted when ``<target>.wants/<unit>`` exists and ``<unit>`` in the
     same unit directory is a symlink to ``/dev/null`` (the mask form).
+
+    A wants entry whose unit cannot be found in any configured directory is
+    reported separately as ``systemd.orphan_wanted`` (#178), since systemd then
+    logs a load failure on every boot.
     """
     findings: list[Finding] = []
-    for raw in unit_dirs:
-        unit_dir = Path(raw)
+    dirs = [Path(raw) for raw in unit_dirs]
+    for unit_dir in dirs:
         try:
             entries = sorted(unit_dir.iterdir())
         except OSError:
@@ -743,6 +770,13 @@ def check_masked_wanted(unit_dirs: Iterable[str | Path]) -> list[Finding]:
                 unit_file = unit_dir / link.name
                 try:
                     if not unit_file.is_symlink() or os.readlink(unit_file) != "/dev/null":
+                        # Not masked here. systemd searches every unit directory,
+                        # so the unit is only orphaned when none of them has it (#178).
+                        if not _unit_exists(link.name, dirs):
+                            findings.append(Finding(
+                                "systemd.orphan_wanted", "warning",
+                                f"unit {link.name} is wanted by {wants.name} but does not exist",
+                                {"unit": link.name, "path": str(link)}))
                         continue
                 except OSError:
                     continue
