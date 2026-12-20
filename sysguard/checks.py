@@ -339,6 +339,16 @@ def config_inputs(segments) -> tuple[str, list[tuple[int, str]],
     return "\n".join(lines), sources, errors
 
 
+# Keywords whose accepted values sshd does not validate (measured: `banana`,
+# `1`, `true` and `YES` are all kept literally for PermitUserEnvironment). They
+# are not in `_VALUE_DOMAINS`, because the file is not rejected; only the
+# spellings that actually mean something are understood, and anything else is
+# reported as a likely typo rather than read as "off" (#181).
+_OPEN_DOMAINS = {
+    "permituserenvironment": {"yes", "no"},
+}
+
+
 def _strip_comment(text: str) -> str:
     """Cut a comment the way sshd does: only a `#` at the start of the text
     or after whitespace begins one, so `yes#c` stays part of the value (#151)."""
@@ -496,6 +506,13 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
                 # sshd rejects the file for an out-of-domain value
                 # ("unsupported option", exit 255): fail closed and do
                 # not record an effective value for this scope (#133).
+                malformed.append(_malformed_value(
+                    key, "malformed-value", scope, source))
+                continue
+            if key in _OPEN_DOMAINS and value.lower() not in _OPEN_DOMAINS[key]:
+                # sshd accepts any value here and keeps it literally, so this
+                # is not a rejected file -- but a value that is neither `yes`
+                # nor `no` enables nothing and is almost always a typo (#181).
                 malformed.append(_malformed_value(
                     key, "malformed-value", scope, source))
                 continue
