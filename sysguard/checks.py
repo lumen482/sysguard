@@ -17,23 +17,20 @@ class Finding:
     detail: dict = field(default_factory=dict)
 
 
-def evaluate_memory(meminfo: dict[str, object], warn_below: float = 20.0,
+def evaluate_memory(meminfo: dict[str, int], warn_below: float = 20.0,
                     critical_below: float = 10.0) -> Finding:
     total = meminfo.get("MemTotal")
     available = meminfo.get("MemAvailable")
-    if (isinstance(total, bool) or not isinstance(total, (int, float))
-            or isinstance(available, bool)
-            or not isinstance(available, (int, float))
-            or total <= 0 or available < 0 or available > total):
+    if (isinstance(total, bool) or isinstance(available, bool)
+            or not total or total < 0 or available is None or available < 0 or available > total):
         return Finding("memory", "unknown", "MemTotal/MemAvailable missing or invalid")
     # nan compares false against every threshold, so it would fall through to
     # `ok` with "available memory: nan%", and inf would publish a rounded
     # percentage that json cannot even encode. Neither is a real measurement:
     # fail closed instead of inventing a verdict (#155).
-    if ((isinstance(total, float) and not math.isfinite(total))
-            or (isinstance(available, float) and not math.isfinite(available))):
+    if not math.isfinite(total) or not math.isfinite(available):
         return Finding("memory", "unknown", "MemTotal/MemAvailable missing or invalid")
-    percent = available / total * 100.0
+    percent = 100.0 * available / total
     if percent < critical_below:
         severity = "critical"
     elif percent < warn_below:
