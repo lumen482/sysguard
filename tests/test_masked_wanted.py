@@ -139,3 +139,16 @@ def test_a_wanted_templated_unit_is_not_orphan(tmp_path):
     (unit_dir / "getty@.service").write_text("[Unit]\n")
 
     assert check_masked_wanted([unit_dir]) == []
+
+
+def test_the_real_reader_lists_existing_bounded_unit_dirs():
+    from sysguard.host import HostReader
+
+    dirs = HostReader().unit_dirs()
+
+    # systemd's search path, most specific first, and at least one that exists here
+    assert dirs[0] == Path("/etc/systemd/system")
+    assert all(isinstance(d, Path) for d in dirs)
+    assert any(d.is_dir() for d in dirs)
+    # no duplicates: each directory is scanned once
+    assert len(set(dirs)) == len(dirs)
