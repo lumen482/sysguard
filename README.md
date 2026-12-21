@@ -78,8 +78,19 @@ The CLI accepts an injected reader, so no test touches the real host:
 
 ```python
 from sysguard.cli import run
-run(["--format", "json"], reader=my_fake_reader)
+
+class FakeReader:
+    """Every value a check needs, with no access to the real host."""
+    def meminfo(self): return "MemTotal: 1000 kB\nMemAvailable: 800 kB\n"
+    def loadavg(self): return "0.50 0.40 0.30 1/100 4242\n"
+    def cpu_count(self): return 4
+    def disk_usage_bytes(self, path): return (100_000, 10_000, 90_000)
+    def ssh_config(self): return "PermitRootLogin yes\n"
+
+run(["--format", "json", "--fail-on", "none"], reader=FakeReader())
 ```
+
+That prints a report with three `ok` findings and one `warning` (`ssh.root_login`), and exits `0` because of `--fail-on none`. A reader only needs the methods the selected checks call; `ssh_config()` is the plain-text fallback, while a reader that also defines `ssh_config_segments()` gets provenance for free.
 
 Config text is always untrusted input. `check_ssh_config(text, *, sources=None,
 include_errors=None)` takes provenance out of band: `sources` is a sequence of
