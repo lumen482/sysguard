@@ -35,10 +35,15 @@ def test_invalid_match_condition_carries_its_source():
     assert finding.detail["source"] == "/etc/ssh/sshd_config"
 
 
-def test_directives_after_an_invalid_match_are_still_linted():
+def test_directives_after_an_invalid_match_are_not_reported_as_effective():
+    # sshd refuses the whole file for this line (exit 255, "Bad Match
+    # condition"), so the directive under it never applies: reporting
+    # ssh.password_auth with a "Match (invalid)" scope invented a finding
+    # (#189). The invalid-match explanation is what remains.
     findings = check_ssh_config(
         "Match all User alice\nPasswordAuthentication yes\n")
-    assert [f.check for f in findings] == ["ssh.password_auth", "ssh"]
+    assert [f.check for f in findings] == ["ssh"]
+    assert findings[0].detail.get("reason") == "invalid-match-condition"
 
 
 def test_valid_multi_attribute_match_is_unchanged():
