@@ -35,10 +35,41 @@ def test_invalid_match_condition_carries_its_source():
     assert finding.detail["source"] == "/etc/ssh/sshd_config"
 
 
-def test_directives_after_an_invalid_match_are_still_linted():
+def test_directives_under_invalid_match_are_not_effective():
     findings = check_ssh_config(
         "Match all User alice\nPasswordAuthentication yes\n")
-    assert [f.check for f in findings] == ["ssh.password_auth", "ssh"]
+    assert [(f.check, f.severity, f.detail.get("reason")) for f in findings] == [
+        ("ssh", "unknown", "invalid-match-condition")]
+
+
+@pytest.mark.parametrize("header", (
+    "Match",
+    "Match=",
+    "Match User=",
+    "MatchUser alice",
+))
+def test_other_invalid_match_forms_drop_effective_directives(header):
+    findings = check_ssh_config(f"{header}\nPasswordAuthentication yes\n")
+    assert not any(f.check == "ssh.password_auth" for f in findings)
+    assert any(f.check == "ssh" and f.severity == "unknown" for f in findings)
+
+
+def test_valid_match_after_invalid_match_keeps_its_scope():
+    findings = check_ssh_config(
+        "Match all User alice\nPasswordAuthentication yes\n"
+        "Match User alice\nPermitRootLogin yes\n"
+    )
+    assert not any(f.check == "ssh.password_auth" for f in findings)
+    assert any(
+        f.check == "ssh.root_login"
+        and f.severity == "warning"
+        and f.detail.get("scope") == "Match User alice"
+        for f in findings
+    )
+    assert any(
+        f.check == "ssh" and f.detail.get("reason") == "invalid-match-condition"
+        for f in findings
+    )
 
 
 def test_valid_multi_attribute_match_is_unchanged():
