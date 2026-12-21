@@ -591,6 +591,8 @@ def _invalid_match_reason(value: str) -> str | None:
                 return f"missing argument for Match attribute {crit!r}"
             if crit == "localport" and not _valid_localport(attrib.partition("=")[2]):
                 return f"invalid LocalPort {attrib.partition('=')[2]!r} on Match line"
+            if crit == "address" and not _valid_match_address(attrib.partition("=")[2]):
+                return f"invalid Match address {attrib.partition('=')[2]!r}"
             i += 1
             continue
         if attrib not in _MATCH_CRITERIA:  # unsupported attribute (#125)
@@ -599,6 +601,10 @@ def _invalid_match_reason(value: str) -> str | None:
             i += 1
         elif i + 1 >= len(tokens):
             return f"missing argument for Match attribute {tokens[i]!r}"
+        elif attrib == "address" and not _valid_match_address(tokens[i + 1]):
+            # A prefix longer than the address is "Invalid Match address
+            # argument" in sshd, so the Match line is invalid (#196).
+            return f"invalid Match address {tokens[i + 1]!r}"
         elif attrib == "localport" and not _valid_localport(tokens[i + 1]):
             # sshd takes one port integer for LocalPort (#143); a list,
             # range or out-of-range value is "Invalid LocalPort" (exit 255).
@@ -610,6 +616,28 @@ def _invalid_match_reason(value: str) -> str | None:
 
 def _is_invalid_match(value: str) -> bool:
     return _invalid_match_reason(value) is not None
+
+
+def _valid_match_address(value: str) -> bool:
+    """Whether sshd accepts one Match Address argument.
+
+    Measured against OpenSSH 10.2: sshd only refuses a numeric prefix longer
+    than the address family allows (`10.0.0.0/33`, `2001:db8::/129`), and
+    accepts odd forms like `/x`, `/-1` or `/8/8`. Comma-separated lists and a
+    leading `!` are handled element by element, and a non-numeric prefix is
+    left to sshd (#196).
+    """
+    for item in value.split(","):
+        item = item.lstrip("!")
+        if "@" in item:  # user@host form, not an address
+            continue
+        address, sep, prefix = item.rpartition("/")
+        if not sep or not prefix.isdigit():
+            continue
+        limit = 128 if ":" in address else 32
+        if int(prefix) > limit:
+            return False
+    return True
 
 
 def _valid_localport(value: str) -> bool:
