@@ -518,10 +518,12 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
                 continue
         if in_match_all:
             match_all_overrides.add(key)
-        if rule and scope != "Match (unreachable)":
+        if rule and scope not in ("Match (unreachable)", "Match (invalid)"):
             # sshd uses the first obtained value for each keyword in a scope.
             # Directives under an unreachable Match were never applied
-            # (reported as unknown already, #138).
+            # (reported as unknown already, #138), and under an invalid Match
+            # sshd refuses the whole file, so reporting them as effective
+            # findings would invent a scope that does not exist (#189).
             effective.setdefault((key, scope), (value.lower(), rule, source))
     findings = []
     for (_key, scope), (value, rule, finding_source) in effective.items():
