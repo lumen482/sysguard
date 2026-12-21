@@ -15,7 +15,9 @@ from .report import SCHEMA_VERSION, Report
 _ALL_CHECKS = ("memory", "load", "disk", "ssh", "systemd", "perms")
 _DEFAULT_CHECKS = ("memory", "load", "disk", "ssh")
 _OPT_IN_FLAGS = {"systemd": "--with-systemd", "perms": "--with-perms"}
-DEFAULT_PERM_PATHS = ("/tmp", "/var/tmp")
+# The shared scratch directories every local user can write to. /dev/shm and
+# /run/lock are as world-writable as /tmp and were not audited by default.
+DEFAULT_PERM_PATHS = ("/tmp", "/var/tmp", "/dev/shm", "/run/lock")
 DEFAULT_FORMAT = "text"
 DEFAULT_FAIL_ON = "warning"
 DEFAULT_DISK_PATH = "/"

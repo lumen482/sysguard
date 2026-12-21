@@ -153,7 +153,9 @@ def test_host_reader_lstat_never_follows_symlinks(tmp_path):
 
 
 def test_default_perm_paths_are_documented_and_stable():
-    assert DEFAULT_PERM_PATHS == ("/tmp", "/var/tmp")
+    # /dev/shm and /run/lock are the other shared scratch directories: every
+    # local user can write there, so they belong in the default audit.
+    assert DEFAULT_PERM_PATHS == ("/tmp", "/var/tmp", "/dev/shm", "/run/lock")
 
 
 def test_strict_fail_on_exits_one_for_a_configured_symlink(capsys):
