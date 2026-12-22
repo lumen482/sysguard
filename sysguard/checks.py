@@ -281,7 +281,7 @@ _ACCEPTED_SSH_KEYWORDS = _KNOWN_SSH_KEYWORDS | {
 # the argument-less `invalid-user` and the standalone `all`). Anything else
 # is rejected with "Unsupported Match attribute" (#125).
 _MATCH_CRITERIA = {
-    "user", "host", "address", "localaddress", "localport", "rdomain",
+    "user", "group", "host", "address", "localaddress", "localport", "rdomain",
     "invalid-user", "all",
 }
 
