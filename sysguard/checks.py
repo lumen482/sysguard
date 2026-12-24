@@ -659,8 +659,14 @@ def _valid_match_address(value: str) -> bool:
 
 def _valid_localport(value: str) -> bool:
     # Reference domain (OpenSSH 10.2 `sshd -t`): a single decimal port in
-    # 0..65535 — no sign, list, range, fraction or negation (#143).
-    return value.isascii() and value.isdigit() and int(value) <= 65535
+    # 0..65535. sshd accepts an optional leading + or - sign (e.g. +22, -0)
+    # and leading zeros; it rejects a bare sign, out-of-range values, lists,
+    # ranges and fractions (#143, #203).
+    if not value or not value.isascii():
+        return False
+    sign = value[0] in "+-"
+    digits = value[1:] if sign else value
+    return digits.isdigit() and len(digits) > 0 and 0 <= int(value) <= 65535
 
 
 _LITERAL_PATTERN = re.compile(r"^[A-Za-z0-9_.@:-]+$")

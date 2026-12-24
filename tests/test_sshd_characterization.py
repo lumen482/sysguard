@@ -326,7 +326,7 @@ def test_localport_negative_control(tmp_path):
 # sshd takes one port integer 0..65535; lists/ranges/out-of-range values are
 # "Invalid LocalPort" (exit 255). sysguard must fail closed the same way.
 
-@pytest.mark.parametrize("value", ["22,2222", "2200-2299", "abc", "-1", "65536", "22.5", "!22"])
+@pytest.mark.parametrize("value", ["22,2222", "2200-2299", "abc", "-1", "65536", "22.5", "!22", "+65536", "++22", "1e2", "+"])
 def test_invalid_localport_values_agree_with_reference(tmp_path, value):
     body = f"Match LocalPort {value}\nPermitRootLogin yes\n"
     config = _write(tmp_path, body)
