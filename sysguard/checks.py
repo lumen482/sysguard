@@ -590,10 +590,12 @@ def _invalid_match_reason(value: str) -> str | None:
                 return f"unsupported Match attribute {crit!r}"
             if attrib.endswith("="):
                 return f"missing argument for Match attribute {crit!r}"
-            if crit == "localport" and not _valid_localport(attrib.partition("=")[2]):
-                return f"invalid LocalPort {attrib.partition('=')[2]!r} on Match line"
-            if crit == "address" and not _valid_match_address(attrib.partition("=")[2]):
-                return f"invalid Match address {attrib.partition('=')[2]!r}"
+            arg = attrib.partition("=")[2]
+            if crit == "localport" and not _valid_localport(arg):
+                return f"invalid LocalPort {arg!r} on Match line"
+            if crit in ("address", "localaddress") and not _valid_match_address(arg):
+                name = "Match address" if crit == "address" else "Match localaddress"
+                return f"invalid {name} argument {arg!r}"
             i += 1
             continue
         if attrib not in _MATCH_CRITERIA:  # unsupported attribute (#125)
@@ -602,10 +604,12 @@ def _invalid_match_reason(value: str) -> str | None:
             i += 1
         elif i + 1 >= len(tokens):
             return f"missing argument for Match attribute {tokens[i]!r}"
-        elif attrib == "address" and not _valid_match_address(tokens[i + 1]):
-            # A prefix longer than the address is "Invalid Match address
-            # argument" in sshd, so the Match line is invalid (#196).
-            return f"invalid Match address {tokens[i + 1]!r}"
+        elif attrib in ("address", "localaddress") and not _valid_match_address(tokens[i + 1]):
+            # sshd rejects an invalid address/localaddress argument (bad
+            # prefix, host bits set, empty element), so the whole Match line
+            # is never applied (#196, #205).
+            name = "Match address" if attrib == "address" else "Match localaddress"
+            return f"invalid {name} argument {tokens[i + 1]!r}"
         elif attrib == "localport" and not _valid_localport(tokens[i + 1]):
             # sshd takes one port integer for LocalPort (#143); a list,
             # range or out-of-range value is "Invalid LocalPort" (exit 255).

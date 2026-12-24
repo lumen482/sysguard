@@ -115,3 +115,35 @@ def test_host_bits_set_check_leaves_real_cases_alone(argument):
     findings = check_ssh_config(f"Match Address {argument}\nPasswordAuthentication yes\n")
 
     assert [f.check for f in findings] == ["ssh.password_auth"]
+
+
+# LocalAddress uses the same address/list syntax as Address; sshd rejects the
+# same invalid forms (OpenSSH 10.2). sysguard must fail closed for it too,
+# not only for Address (#205).
+@pytest.mark.parametrize("argument", [
+    "10.0.0.1/8", "10.0.0.1/0", "192.168.1.1/24", "2001:db8::1/64",
+    "10.0.0.1,,2.2.2.2", "!", "10.0.0.0/33",
+])
+def test_invalid_localaddress_argument_makes_the_match_invalid(argument):
+    findings = check_ssh_config(f"Match LocalAddress {argument}\nPasswordAuthentication yes\n")
+
+    assert not any(f.check == "ssh.password_auth" for f in findings)
+    assert [(f.check, f.severity, f.detail.get("reason")) for f in findings] == [
+        ("ssh", "unknown", "invalid-match-condition")]
+
+
+def test_invalid_localaddress_equals_form_fails_closed():
+    findings = check_ssh_config("Match LocalAddress=10.0.0.1/8\nPasswordAuthentication yes\n")
+
+    assert not any(f.check == "ssh.password_auth" for f in findings)
+    assert findings[0].detail.get("reason") == "invalid-match-condition"
+
+
+@pytest.mark.parametrize("argument", [
+    "10.0.0.0/8", "0.0.0.0/0", "::1/128", "192.168.1.0/24", "foo/8", "!10.0.0.1",
+])
+def test_valid_localaddress_argument_keeps_the_block(argument):
+    findings = check_ssh_config(f"Match LocalAddress {argument}\nPasswordAuthentication yes\n")
+
+    assert [f.check for f in findings] == ["ssh.password_auth"]
+    assert findings[0].detail["scope"] == f"Match LocalAddress {argument}"
