@@ -1,5 +1,6 @@
 """Pure, side-effect-free health and security checks."""
 
+import ipaddress
 import math
 import os
 import re
@@ -621,21 +622,37 @@ def _is_invalid_match(value: str) -> bool:
 def _valid_match_address(value: str) -> bool:
     """Whether sshd accepts one Match Address argument.
 
-    Measured against OpenSSH 10.2: sshd only refuses a numeric prefix longer
-    than the address family allows (`10.0.0.0/33`, `2001:db8::/129`), and
-    accepts odd forms like `/x`, `/-1` or `/8/8`. Comma-separated lists and a
-    leading `!` are handled element by element, and a non-numeric prefix is
-    left to sshd (#196).
+    Measured against OpenSSH 10.2: sshd refuses an empty list element or a
+    bare negation marker (`!`), a numeric prefix longer than the address
+    family allows (`10.0.0.0/33`, `2001:db8::/129`), and a CIDR whose host
+    bits are set (`10.0.0.1/0`, `192.168.1.1/24`). Comma-separated lists and
+    leading `!` markers are handled element by element. Hostname/pattern
+    tokens (not IP literals) and non-numeric prefixes are left to sshd (#196).
     """
     for item in value.split(","):
+        # sshd treats an empty element (`,,`, trailing/leading comma) and a
+        # bare `!` (negation with no address) as "Invalid Match address
+        # argument"; the whole Match line is rejected. A repeated `!` (`!!`)
+        # is accepted by sshd as a pattern, so only the single-bang case is
+        # rejected here.
+        if item == "" or item == "!":
+            return False
         item = item.lstrip("!")
         if "@" in item:  # user@host form, not an address
             continue
         address, sep, prefix = item.rpartition("/")
         if not sep or not prefix.isdigit():
             continue
-        limit = 128 if ":" in address else 32
-        if int(prefix) > limit:
+        host = address.split("%", 1)[0]  # strip IPv6 zone id for the literal check
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            # Not an IP literal (hostname/pattern like foo/8 or notanip/33):
+            # sshd accepts these, so do not second-guess the prefix.
+            continue
+        try:
+            ipaddress.ip_network(item, strict=True)
+        except ValueError:
             return False
     return True
 
