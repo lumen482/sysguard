@@ -46,3 +46,34 @@ def test_an_unreachable_match_is_unchanged():
     findings = check_ssh_config("Match User alice User bob\nPasswordAuthentication yes\n")
     assert [f.check for f in findings] == ["ssh"]
     assert findings[0].detail.get("reason") == "unreachable-match"
+
+def test_quoted_empty_match_argument_is_rejected():
+    # sshd rejects an empty quoted argument (Bad Match condition); the block
+    # must not be audited as effective (#207).
+    for line in [
+        'Match User ""',
+        "Match User ''",
+        'Match Host ""',
+        'Match Group ""',
+        'Match RDomain ""',
+        'Match Address ""',
+        "Match Address ''",
+        'Match LocalAddress ""',
+        'Match User "" Host foo',
+    ]:
+        findings = check_ssh_config(line + "\nPermitRootLogin yes\n")
+        assert not any(f.check == "ssh.password_auth" or f.check == "ssh.root_login" and f.severity == "warning" for f in findings), (line, findings)
+        assert any(f.severity == "unknown" and f.detail.get("reason") == "invalid-match-condition" for f in findings), (line, findings)
+
+
+def test_quoted_non_empty_match_argument_still_works():
+    for line, scope in [
+        ('Match User "alice"', 'Match User "alice"'),
+        ('Match User "*"', 'Match User "*"'),
+        ('Match Host "*.example.com"', 'Match Host "*.example.com"'),
+        ('Match Address "10.0.0.1"', 'Match Address "10.0.0.1"'),
+        ('Match Address "10.0.0.0/8"', 'Match Address "10.0.0.0/8"'),
+    ]:
+        findings = check_ssh_config(line + "\nPasswordAuthentication yes\n")
+        assert [(f.check, f.severity, f.detail.get("scope")) for f in findings] == [
+            ("ssh.password_auth", "warning", scope)], (line, findings)

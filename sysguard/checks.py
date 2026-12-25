@@ -591,6 +591,8 @@ def _invalid_match_reason(value: str) -> str | None:
             if attrib.endswith("="):
                 return f"missing argument for Match attribute {crit!r}"
             arg = attrib.partition("=")[2]
+            if arg in ('""', "''"):
+                return f"missing argument for Match attribute {crit!r}"
             if crit == "localport" and not _valid_localport(arg):
                 return f"invalid LocalPort {arg!r} on Match line"
             if crit in ("address", "localaddress") and not _valid_match_address(arg):
@@ -603,6 +605,10 @@ def _invalid_match_reason(value: str) -> str | None:
         if attrib == "invalid-user":  # takes no argument
             i += 1
         elif i + 1 >= len(tokens):
+            return f"missing argument for Match attribute {tokens[i]!r}"
+        elif tokens[i + 1] in ('""', "''"):
+            # sshd rejects an empty quoted argument (Bad Match condition);
+            # the whole Match line is never applied (#207).
             return f"missing argument for Match attribute {tokens[i]!r}"
         elif attrib in ("address", "localaddress") and not _valid_match_address(tokens[i + 1]):
             # sshd rejects an invalid address/localaddress argument (bad
