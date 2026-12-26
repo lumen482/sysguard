@@ -95,3 +95,62 @@ def test_valid_include_still_expands_beside_an_argument_less_line(tmp_path):
     assert [f.check for f in findings] == ["ssh.root_login", "ssh"]
     assert findings[1].detail["reason"] == "no-argument"
     assert findings[1].detail["source"] == str(main)
+
+
+def test_hostbased_authentication_yes_is_reported() -> None:
+    findings = check_ssh_config("HostbasedAuthentication yes\n")
+
+    assert len(findings) == 1
+    assert findings[0].check == "ssh.hostbased_authentication"
+    assert findings[0].severity == "warning"
+    assert "hostbased" in findings[0].message.lower()
+
+
+def test_hostbased_authentication_no_is_clean() -> None:
+    assert check_ssh_config("HostbasedAuthentication no\n") == []
+
+
+def test_hostbased_authentication_invalid_is_unknown() -> None:
+    findings = check_ssh_config("HostbasedAuthentication maybe\n")
+
+    assert len(findings) == 1
+    assert findings[0].severity == "unknown"
+    assert findings[0].detail["reason"] == "malformed-value"
+
+
+@pytest.mark.parametrize("value", ["yes", "point-to-point", "ethernet"])
+def test_permit_tunnel_enabled_is_reported(value: str) -> None:
+    findings = check_ssh_config(f"PermitTunnel {value}\n")
+
+    assert len(findings) == 1
+    assert findings[0].check == "ssh.permit_tunnel"
+    assert findings[0].severity == "warning"
+    assert "tunnel" in findings[0].message.lower()
+
+
+def test_permit_tunnel_no_is_clean() -> None:
+    assert check_ssh_config("PermitTunnel no\n") == []
+
+
+def test_permit_tunnel_invalid_is_unknown() -> None:
+    findings = check_ssh_config("PermitTunnel maybe\n")
+
+    assert len(findings) == 1
+    assert findings[0].severity == "unknown"
+    assert findings[0].detail["reason"] == "malformed-value"
+
+
+def test_hostbased_authentication_first_directive_wins() -> None:
+    findings = check_ssh_config(
+        "HostbasedAuthentication yes\nHostbasedAuthentication no\n"
+    )
+
+    assert len(findings) == 1
+    assert findings[0].check == "ssh.hostbased_authentication"
+
+
+def test_permit_tunnel_first_directive_wins() -> None:
+    findings = check_ssh_config("PermitTunnel yes\nPermitTunnel no\n")
+
+    assert len(findings) == 1
+    assert findings[0].check == "ssh.permit_tunnel"
