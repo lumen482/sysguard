@@ -629,6 +629,15 @@ def _is_invalid_match(value: str) -> bool:
     return _invalid_match_reason(value) is not None
 
 
+def _strip_match_quotes(value: str) -> str:
+    # sshd allows a Match argument to be quoted as a whole ("10.0.0.1/8") or
+    # per list element; the quotes are not part of the value. Strip one layer of
+    # matching single/double quotes so validation sees the real token (#209).
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        return value[1:-1]
+    return value
+
+
 def _valid_match_address(value: str) -> bool:
     """Whether sshd accepts one Match Address argument.
 
@@ -639,15 +648,20 @@ def _valid_match_address(value: str) -> bool:
     leading `!` markers are handled element by element. Hostname/pattern
     tokens (not IP literals) and non-numeric prefixes are left to sshd (#196).
     """
+    value = _strip_match_quotes(value)
     for item in value.split(","):
         # sshd treats an empty element (`,,`, trailing/leading comma) and a
         # bare `!` (negation with no address) as "Invalid Match address
         # argument"; the whole Match line is rejected. A repeated `!` (`!!`)
         # is accepted by sshd as a pattern, so only the single-bang case is
         # rejected here.
-        if item == "" or item == "!":
+        item = _strip_match_quotes(item)
+        negated = item.startswith("!")
+        if negated:
+            item = item[1:]
+        item = _strip_match_quotes(item)
+        if item == "":
             return False
-        item = item.lstrip("!")
         if "@" in item:  # user@host form, not an address
             continue
         address, sep, prefix = item.rpartition("/")

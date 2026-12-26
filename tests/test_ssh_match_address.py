@@ -117,6 +117,45 @@ def test_host_bits_set_check_leaves_real_cases_alone(argument):
     assert [f.check for f in findings] == ["ssh.password_auth"]
 
 
+# sshd rejects invalid address arguments even when quoted (OpenSSH 10.2); the
+# quotes must not hide a bad CIDR/element from validation (#209).
+@pytest.mark.parametrize("line", [
+    'Match Address "10.0.0.1/8"',
+    'Match Address "10.0.0.1/0"',
+    'Match Address "10.0.0.0/33"',
+    'Match Address "!"',
+    "Match Address '10.0.0.1/8'",
+    'Match Address "!10.0.0.1/8"',
+    'Match Address "10.0.0.1,10.0.0.1/8"',   # bad element inside a quoted list
+    'Match Address "10.0.0.1/8",10.0.0.2',    # partly quoted bad element
+    'Match Address="10.0.0.1/8"',
+    'Match LocalAddress "10.0.0.1/8"',
+    "Match LocalAddress '10.0.0.1/0'",
+    'Match LocalAddress="10.0.0.1/8"',
+])
+def test_quoted_invalid_address_argument_fails_closed(line):
+    findings = check_ssh_config(line + "\nPermitRootLogin yes\n")
+
+    assert not any(f.check == "ssh.root_login" and f.severity == "warning" for f in findings), (line, findings)
+    assert [(f.check, f.severity, f.detail.get("reason")) for f in findings] == [
+        ("ssh", "unknown", "invalid-match-condition")]
+
+
+@pytest.mark.parametrize("argument", [
+    '"10.0.0.1"',
+    '"10.0.0.0/8"',
+    '"10.0.0.1,10.0.0.2"',
+    '"!10.0.0.1"',
+    "'10.0.0.1'",
+    "'10.0.0.0/8'",
+    '"0.0.0.0/0"',
+])
+def test_quoted_valid_address_argument_keeps_the_block(argument):
+    findings = check_ssh_config(f"Match Address {argument}\nPasswordAuthentication yes\n")
+
+    assert [f.check for f in findings] == ["ssh.password_auth"]
+
+
 # LocalAddress uses the same address/list syntax as Address; sshd rejects the
 # same invalid forms (OpenSSH 10.2). sysguard must fail closed for it too,
 # not only for Address (#205).
