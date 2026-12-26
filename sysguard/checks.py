@@ -219,6 +219,14 @@ _INSECURE_SSH = {
     # exposed through this host (#184).
     "gatewayports": ("ssh.gateway_ports", frozenset({"yes", "clientspecified"}),
                      "GatewayPorts exposes forwarded ports beyond loopback"),
+    # Default is `no`. Hostbased (.rhosts/.shosts + host key) auth trusts the
+    # client host in addition to the user's key, weakening authentication (#211).
+    "hostbasedauthentication": ("ssh.hostbased_authentication", "yes",
+                                "HostbasedAuthentication enables host-based trust"),
+    # Default is `no`. A tun device forwarded over SSH turns the endpoint into a
+    # layer-2/3 tunnel and expands routing exposure (#211).
+    "permittunnel": ("ssh.permit_tunnel", frozenset({"yes", "point-to-point", "ethernet"}),
+                     "PermitTunnel enables tun device forwarding over SSH"),
 }
 
 # Accepted values per modelled keyword, from the reference `sshd -t` on
@@ -234,6 +242,8 @@ _VALUE_DOMAINS = {
     "permitemptypasswords": {"yes", "no"},
     "strictmodes": {"yes", "no"},
     "gatewayports": {"yes", "no", "clientspecified"},
+    "hostbasedauthentication": {"yes", "no"},
+    "permittunnel": {"yes", "no", "point-to-point", "ethernet"},
 }
 
 # Keywords this tool models. A line that names one of them and gives no
