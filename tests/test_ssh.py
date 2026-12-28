@@ -149,6 +149,62 @@ def test_hostbased_authentication_first_directive_wins() -> None:
     assert findings[0].check == "ssh.hostbased_authentication"
 
 
+def test_ignore_rhosts_no_is_reported() -> None:
+    findings = check_ssh_config("IgnoreRhosts no\n")
+
+    assert len(findings) == 1
+    assert findings[0].check == "ssh.ignore_rhosts"
+    assert findings[0].severity == "warning"
+    assert "rhosts" in findings[0].message.lower()
+
+
+def test_ignore_rhosts_yes_is_clean() -> None:
+    assert check_ssh_config("IgnoreRhosts yes\n") == []
+
+
+def test_ignore_rhosts_invalid_is_unknown() -> None:
+    findings = check_ssh_config("IgnoreRhosts maybe\n")
+
+    assert len(findings) == 1
+    assert findings[0].severity == "unknown"
+    assert findings[0].detail["reason"] == "malformed-value"
+
+
+def test_ignore_rhosts_first_directive_wins() -> None:
+    findings = check_ssh_config("IgnoreRhosts no\nIgnoreRhosts yes\n")
+
+    assert len(findings) == 1
+    assert findings[0].check == "ssh.ignore_rhosts"
+
+
+def test_x11_use_localhost_no_is_reported() -> None:
+    findings = check_ssh_config("X11UseLocalhost no\n")
+
+    assert len(findings) == 1
+    assert findings[0].check == "ssh.x11_use_localhost"
+    assert findings[0].severity == "warning"
+    assert "localhost" in findings[0].message.lower() or "x11" in findings[0].message.lower()
+
+
+def test_x11_use_localhost_yes_is_clean() -> None:
+    assert check_ssh_config("X11UseLocalhost yes\n") == []
+
+
+def test_x11_use_localhost_invalid_is_unknown() -> None:
+    findings = check_ssh_config("X11UseLocalhost maybe\n")
+
+    assert len(findings) == 1
+    assert findings[0].severity == "unknown"
+    assert findings[0].detail["reason"] == "malformed-value"
+
+
+def test_x11_use_localhost_first_directive_wins() -> None:
+    findings = check_ssh_config("X11UseLocalhost no\nX11UseLocalhost yes\n")
+
+    assert len(findings) == 1
+    assert findings[0].check == "ssh.x11_use_localhost"
+
+
 def test_permit_tunnel_first_directive_wins() -> None:
     findings = check_ssh_config("PermitTunnel yes\nPermitTunnel no\n")
 

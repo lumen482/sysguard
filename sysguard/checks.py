@@ -227,6 +227,14 @@ _INSECURE_SSH = {
     # layer-2/3 tunnel and expands routing exposure (#211).
     "permittunnel": ("ssh.permit_tunnel", frozenset({"yes", "point-to-point", "ethernet"}),
                      "PermitTunnel enables tun device forwarding over SSH"),
+    # Default is `yes` (ignore per-user .rhosts/.shosts). `no` makes those
+    # files meaningful again, weakening host-based trust boundaries (#213).
+    "ignorerhosts": ("ssh.ignore_rhosts", "no",
+                     "IgnoreRhosts no disables ignoring .rhosts/.shosts files"),
+    # Default is `yes`. `no` binds X11 forwarding listeners beyond loopback,
+    # exposing the forwarded display to the network (#214).
+    "x11uselocalhost": ("ssh.x11_use_localhost", "no",
+                         "X11UseLocalhost no exposes forwarded X11 beyond loopback"),
 }
 
 # Accepted values per modelled keyword, from the reference `sshd -t` on
@@ -244,6 +252,8 @@ _VALUE_DOMAINS = {
     "gatewayports": {"yes", "no", "clientspecified"},
     "hostbasedauthentication": {"yes", "no"},
     "permittunnel": {"yes", "no", "point-to-point", "ethernet"},
+    "ignorerhosts": {"yes", "no"},
+    "x11uselocalhost": {"yes", "no"},
 }
 
 # Keywords this tool models. A line that names one of them and gives no
