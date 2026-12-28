@@ -205,6 +205,41 @@ def test_x11_use_localhost_first_directive_wins() -> None:
     assert findings[0].check == "ssh.x11_use_localhost"
 
 
+def test_login_grace_time_zero_is_reported() -> None:
+    findings = check_ssh_config("LoginGraceTime 0\n")
+
+    assert len(findings) == 1
+    assert findings[0].check == "ssh.login_grace_time"
+    assert findings[0].severity == "warning"
+    assert "timeout" in findings[0].message.lower() or "grace" in findings[0].message.lower()
+
+
+def test_login_grace_time_zero_seconds_is_reported() -> None:
+    findings = check_ssh_config("LoginGraceTime 0s\n")
+    assert len(findings) == 1
+    assert findings[0].check == "ssh.login_grace_time"
+
+
+def test_login_grace_time_nonzero_is_clean() -> None:
+    assert check_ssh_config("LoginGraceTime 60\n") == []
+    assert check_ssh_config("LoginGraceTime 1m\n") == []
+    assert check_ssh_config("LoginGraceTime 2m30s\n") == []
+
+
+def test_login_grace_time_invalid_is_unknown() -> None:
+    findings = check_ssh_config("LoginGraceTime none\n")
+    assert len(findings) == 1
+    assert findings[0].severity == "unknown"
+    assert findings[0].detail["reason"] == "malformed-value"
+
+
+def test_login_grace_time_negative_is_unknown() -> None:
+    findings = check_ssh_config("LoginGraceTime -1\n")
+    assert len(findings) == 1
+    assert findings[0].severity == "unknown"
+    assert findings[0].detail["reason"] == "malformed-value"
+
+
 def test_permit_tunnel_first_directive_wins() -> None:
     findings = check_ssh_config("PermitTunnel yes\nPermitTunnel no\n")
 

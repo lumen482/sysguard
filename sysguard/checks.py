@@ -235,6 +235,10 @@ _INSECURE_SSH = {
     # exposing the forwarded display to the network (#214).
     "x11uselocalhost": ("ssh.x11_use_localhost", "no",
                          "X11UseLocalhost no exposes forwarded X11 beyond loopback"),
+    # Default is 120 seconds. 0 disables the unauthenticated-session grace
+    # timeout entirely ("no time limit"), enabling slot exhaustion (#215).
+    "logingracetime": ("ssh.login_grace_time", "0",
+                       "LoginGraceTime 0 disables the unauthenticated session timeout"),
 }
 
 # Accepted values per modelled keyword, from the reference `sshd -t` on
@@ -537,6 +541,13 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
                 malformed.append(_malformed_value(
                     key, "malformed-value", scope, source))
                 continue
+            if key == "logingracetime":
+                seconds = _parse_ssh_time_seconds(value)
+                if seconds is None:
+                    malformed.append(_malformed_value(
+                        key, "malformed-value", scope, source))
+                    continue
+                value = "0" if seconds == 0 else "nonzero"
         if in_match_all:
             match_all_overrides.add(key)
         if rule and scope not in ("Match (unreachable)", "Match (invalid)"):
@@ -711,6 +722,22 @@ def _valid_localport(value: str) -> bool:
     sign = value[0] in "+-"
     digits = value[1:] if sign else value
     return digits.isdigit() and len(digits) > 0 and 0 <= int(value) <= 65535
+
+
+_SSH_TIME_RE = re.compile(r'^(?:\d+[smhdwSMHDW])+$|^\d+$')
+
+def _parse_ssh_time_seconds(value):
+    # Parse an sshd_config time value to seconds, or None if invalid.
+    v = value.strip()
+    if not v or not _SSH_TIME_RE.match(v):
+        return None
+    if v.isdigit():
+        return int(v)
+    total = 0
+    for n, unit in re.findall(r'(\d+)([smhdwSMHDW])', v):
+        mult = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400, 'w': 604800}[unit.lower()]
+        total += int(n) * mult
+    return total
 
 
 _LITERAL_PATTERN = re.compile(r"^[A-Za-z0-9_.@:-]+$")
