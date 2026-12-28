@@ -235,8 +235,7 @@ _INSECURE_SSH = {
     # exposing the forwarded display to the network (#214).
     "x11uselocalhost": ("ssh.x11_use_localhost", "no",
                          "X11UseLocalhost no exposes forwarded X11 beyond loopback"),
-    # Default is 120 seconds. 0 disables the unauthenticated-session grace
-    # timeout entirely ("no time limit"), enabling slot exhaustion (#215).
+    # Zero disables sshd's authentication grace timeout entirely (#215).
     "logingracetime": ("ssh.login_grace_time", "0",
                        "LoginGraceTime 0 disables the unauthenticated session timeout"),
 }
@@ -372,6 +371,19 @@ def config_inputs(segments) -> tuple[str, list[tuple[int, str]],
 _OPEN_DOMAINS = {
     "permituserenvironment": {"yes", "no"},
 }
+
+
+def _sshd_time_seconds(value: str) -> int | None:
+    """Parse the integer-plus-unit time form accepted by sshd."""
+    match = re.fullmatch(r"(\d+)([smhdw]?)", value.lower())
+    if match is None:
+        return None
+    try:
+        amount = int(match.group(1))
+    except ValueError:
+        return None
+    multiplier = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+    return amount * multiplier[match.group(2)]
 
 
 def _strip_comment(text: str) -> str:
@@ -526,6 +538,13 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
                     key, "malformed-value", scope, source))
                 continue
             value = token
+            if key == "logingracetime":
+                seconds = _sshd_time_seconds(value)
+                if seconds is None:
+                    malformed.append(_malformed_value(
+                        key, "malformed-value", scope, source))
+                    continue
+                value = "0" if seconds == 0 else "nonzero"
             domain = _VALUE_DOMAINS.get(key)
             if domain is not None and value.lower() not in domain:
                 # sshd rejects the file for an out-of-domain value
