@@ -373,19 +373,6 @@ _OPEN_DOMAINS = {
 }
 
 
-def _sshd_time_seconds(value: str) -> int | None:
-    """Parse the integer-plus-unit time form accepted by sshd."""
-    match = re.fullmatch(r"(\d+)([smhdw]?)", value.lower())
-    if match is None:
-        return None
-    try:
-        amount = int(match.group(1))
-    except ValueError:
-        return None
-    multiplier = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
-    return amount * multiplier[match.group(2)]
-
-
 def _strip_comment(text: str) -> str:
     """Cut a comment the way sshd does: only a `#` at the start of the text
     or after whitespace begins one, so `yes#c` stays part of the value (#151)."""
@@ -538,13 +525,6 @@ def check_ssh_config(text: str, *, sources=None, include_errors=None) -> list[Fi
                     key, "malformed-value", scope, source))
                 continue
             value = token
-            if key == "logingracetime":
-                seconds = _sshd_time_seconds(value)
-                if seconds is None:
-                    malformed.append(_malformed_value(
-                        key, "malformed-value", scope, source))
-                    continue
-                value = "0" if seconds == 0 else "nonzero"
             domain = _VALUE_DOMAINS.get(key)
             if domain is not None and value.lower() not in domain:
                 # sshd rejects the file for an out-of-domain value
