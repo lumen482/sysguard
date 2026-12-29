@@ -240,6 +240,37 @@ def test_login_grace_time_negative_is_unknown() -> None:
     assert findings[0].detail["reason"] == "malformed-value"
 
 
+def test_log_level_quiet_warns() -> None:
+    findings = check_ssh_config("LogLevel QUIET\n")
+    assert len(findings) == 1
+    assert findings[0].check == "ssh.log_level"
+    assert findings[0].severity == "warning"
+
+
+def test_log_level_fatal_error_warn() -> None:
+    for value in ("FATAL", "ERROR", "SILENT"):
+        findings = check_ssh_config(f"LogLevel {value}\n")
+        assert len(findings) == 1
+        assert findings[0].check == "ssh.log_level"
+
+
+def test_log_level_info_verbose_debug_clean() -> None:
+    for value in ("INFO", "VERBOSE", "DEBUG", "DEBUG1", "DEBUG2", "DEBUG3"):
+        assert check_ssh_config(f"LogLevel {value}\n") == []
+
+
+def test_log_level_invalid_is_unknown() -> None:
+    findings = check_ssh_config("LogLevel TRACE\n")
+    assert len(findings) == 1
+    assert findings[0].severity == "unknown"
+    assert findings[0].detail["reason"] == "malformed-value"
+
+
+def test_log_level_first_assignment_wins() -> None:
+    findings = check_ssh_config("LogLevel INFO\nLogLevel QUIET\n")
+    assert findings == []
+
+
 def test_permit_tunnel_first_directive_wins() -> None:
     findings = check_ssh_config("PermitTunnel yes\nPermitTunnel no\n")
 

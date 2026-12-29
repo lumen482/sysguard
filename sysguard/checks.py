@@ -239,6 +239,10 @@ _INSECURE_SSH = {
     # timeout entirely ("no time limit"), enabling slot exhaustion (#215).
     "logingracetime": ("ssh.login_grace_time", "0",
                        "LoginGraceTime 0 disables the unauthenticated session timeout"),
+    # Default is INFO. QUIET/SILENT/FATAL/ERROR suppress security-relevant
+    # auth and connection logging, weakening auditability (#217).
+    "loglevel": ("ssh.log_level", frozenset({"quiet", "silent", "fatal", "error"}),
+                 "LogLevel below INFO reduces security logging"),
 }
 
 # Accepted values per modelled keyword, from the reference `sshd -t` on
@@ -258,6 +262,7 @@ _VALUE_DOMAINS = {
     "permittunnel": {"yes", "no", "point-to-point", "ethernet"},
     "ignorerhosts": {"yes", "no"},
     "x11uselocalhost": {"yes", "no"},
+    "loglevel": {"quiet", "silent", "fatal", "error", "info", "verbose", "debug", "debug1", "debug2", "debug3"},
 }
 
 # Keywords this tool models. A line that names one of them and gives no
